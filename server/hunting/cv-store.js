@@ -84,7 +84,7 @@ export class CvStore {
       const draft = this.database
         .prepare(
           `SELECT pdf_data, source_name, pdf_kind FROM hunting_cv_pdf_drafts
-           WHERE token = ? AND content_hash = ?`,
+           WHERE token = ? AND content_hash = ? AND COALESCE(pdf_kind,'original') != 'docx'`,
         )
         .get(draftToken, hash);
       if (draft) return { data: Buffer.from(draft.pdf_data), sourceName: draft.source_name, kind: draft.pdf_kind ?? "original" };
@@ -92,15 +92,22 @@ export class CvStore {
     const saved = this.database
       .prepare(
         `SELECT source_pdf, source_name, source_pdf_kind FROM hunting_cvs
-         WHERE id = ? AND source_pdf_content_hash = ? AND source_pdf IS NOT NULL`,
+         WHERE id = ? AND source_pdf_content_hash = ? AND source_pdf IS NOT NULL AND COALESCE(source_pdf_kind,'original') != 'docx'`,
       )
       .get(PRIMARY_CV_ID, hash);
     return saved ? { data: Buffer.from(saved.source_pdf), sourceName: saved.source_name, kind: saved.source_pdf_kind ?? "original" } : null;
   }
 
+  sourceDocxFor(content) {
+    const row = this.database.prepare(
+      "SELECT source_pdf AS bytes FROM hunting_cvs WHERE id = ? AND source_pdf_kind = 'docx' AND source_pdf_content_hash = ?"
+    ).get(PRIMARY_CV_ID, contentHash(content));
+    return row ? Buffer.from(row.bytes) : null;
+  }
+
   sourcePdf() {
     const row = this.database
-      .prepare(`SELECT source_pdf, source_name, source_pdf_kind FROM hunting_cvs WHERE id = ? AND source_pdf IS NOT NULL`)
+      .prepare(`SELECT source_pdf, source_name, source_pdf_kind FROM hunting_cvs WHERE id = ? AND source_pdf IS NOT NULL AND COALESCE(source_pdf_kind,'original') != 'docx'`)
       .get(PRIMARY_CV_ID);
     return row ? { data: Buffer.from(row.source_pdf), sourceName: row.source_name, kind: row.source_pdf_kind ?? "original" } : null;
   }
@@ -109,7 +116,7 @@ export class CvStore {
     const history = this.database
       .prepare(
         `SELECT source_pdf FROM hunting_cv_history
-         WHERE source_pdf IS NOT NULL ORDER BY sequence DESC LIMIT ?`,
+         WHERE source_pdf IS NOT NULL AND COALESCE(source_pdf_kind,'original') != 'docx' ORDER BY sequence DESC LIMIT ?`,
       )
       .all(MAX_HISTORY_ENTRIES);
     return history.map((row) => Buffer.from(row.source_pdf));
@@ -159,8 +166,8 @@ export class CvStore {
       sourceName,
       sourceFormat,
       hasOriginalPdf:
-        Boolean(sourcePdf) && sourcePdfContentHash === contentHash(content),
-      pdfKind: sourcePdfKind,
+        sourcePdfKind !== "docx" && Boolean(sourcePdf) && sourcePdfContentHash === contentHash(content),
+      pdfKind: sourcePdfKind === "docx" ? null : sourcePdfKind,
       version: currentVersion + 1,
       updatedAt: new Date().toISOString(),
     };
@@ -290,8 +297,8 @@ function toCv(row) {
     sourceName: row.source_name,
     sourceFormat: row.source_format,
     hasOriginalPdf:
-      Boolean(row.has_original_pdf) && row.source_pdf_content_hash === contentHash(row.content),
-    pdfKind: row.source_pdf_kind ?? null,
+      row.source_pdf_kind !== "docx" && Boolean(row.has_original_pdf) && row.source_pdf_content_hash === contentHash(row.content),
+    pdfKind: row.source_pdf_kind === "docx" ? null : row.source_pdf_kind ?? null,
     version: Number(row.version),
     updatedAt: row.updated_at,
   };

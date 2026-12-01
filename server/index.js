@@ -60,6 +60,7 @@ import {
 } from "./managed-memory.js";
 import { WindowsScreenBridge } from "./windows-screen-bridge.js";
 import { extractCvDocument, MAX_CV_TEXT_LENGTH, normalizeCvText } from "./hunting/cv-document.js";
+import { tailorCv } from "./hunting/cv-tailoring.js";
 import { CV_EDITOR_SESSION_KEY, CvEditorService } from "./hunting/cv-editor-service.js";
 import { createCvPdf } from "./hunting/cv-pdf.js";
 import { listMergedPdfLinks, revisePdfHyperlink } from "./hunting/cv-pdf-links.js";
@@ -1032,7 +1033,7 @@ app.get("/api/hunting/cv", (_req, res) => ok(res, { cv: cvs.get() }));
 app.post("/api/hunting/cv/upload", async (req, res) => {
   try {
     const extracted = await extractCvDocument(req.body ?? {});
-    const { originalPdf, ...document } = extracted;
+    const { originalPdf, originalDocx, ...document } = extracted;
     const sourcePdfToken = originalPdf
       ? cvs.stageOriginalPdf({
           pdf: originalPdf,
@@ -1040,7 +1041,10 @@ app.post("/api/hunting/cv/upload", async (req, res) => {
           sourceName: document.sourceName,
         })
       : null;
-    ok(res, { document: { ...document, sourcePdfToken } });
+    const sourceDocxToken = originalDocx
+      ? cvs.stageOriginalPdf({ pdf: originalDocx, content: document.content, sourceName: document.sourceName, kind: "docx" })
+      : null;
+    ok(res, { document: { ...document, sourcePdfToken, sourceDocxToken } });
   } catch (err) {
     fail(res, err, 400);
   }
@@ -1110,6 +1114,18 @@ app.post("/api/hunting/cv/undo", (req, res) => {
     ok(res, { cv: cvs.undo({ expectedVersion }) });
   } catch (err) {
     fail(res, err, err?.statusCode ?? 400);
+  }
+});
+
+app.post("/api/hunting/cv/tailor", async (req, res) => {
+  try {
+    const packet = await tailorCv(req.body ?? {}, {
+      cvs, jobs: jobHunts, compose: prompt => cvEditor.composeApplication(prompt),
+    });
+    res.set("Cache-Control", "private, no-store");
+    ok(res, { packet });
+  } catch (err) {
+    fail(res, err, err.statusCode ?? 502);
   }
 });
 

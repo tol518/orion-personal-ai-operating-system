@@ -29,6 +29,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import TailoredDocuments from "./TailoredDocuments";
 import HoloPanel from "./HoloPanel";
 import { useStreamEvent } from "../hooks/useStreamEvent";
 import { ATTACHMENT_ACCEPT, useAttachmentDrop } from "../hooks/useAttachmentDrop";
@@ -36,6 +37,7 @@ import {
   activeApplicationConflict,
   api,
   type CanonicalCv,
+  type TailoredApplication,
   type CvRevision,
   type HuntingApplication,
   type HuntingApplicationAttempt,
@@ -72,12 +74,19 @@ const CvPdfPreview = lazy(() => import("./CvPdfPreview"));
 const BrowserTakeover = lazy(() => import("./BrowserTakeover"));
 
 export default function HuntingPage() {
+  const tailorPanel = useRef<HTMLDivElement>(null);
+  const [listingUrl, setListingUrl] = useState("");
+  const [listingDetails, setListingDetails] = useState("");
+  const [tailoring, setTailoring] = useState(false);
+  const [tailorError, setTailorError] = useState("");
+  const [packet, setPacket] = useState<TailoredApplication | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pdfUrl = useRef<string | null>(null);
   const [savedCv, setSavedCv] = useState<CanonicalCv | null>(null);
   const [content, setContent] = useState("");
   const [sourceName, setSourceName] = useState<string | null>(null);
   const [sourceFormat, setSourceFormat] = useState<string | null>(null);
+  const [docxUpload, setDocxUpload] = useState<{content: string; token: string} | null>(null);
   const [sourcePdfToken, setSourcePdfToken] = useState<string | null>(null);
   const [savedProfile, setSavedProfile] = useState<JobSearchProfile | null>(null);
   const [jobQuery, setJobQuery] = useState("");
@@ -172,7 +181,7 @@ export default function HuntingPage() {
     content !== (savedCv?.content ?? "") ||
     sourceName !== (savedCv?.sourceName ?? null) ||
     sourceFormat !== (savedCv?.sourceFormat ?? null) ||
-    sourcePdfToken !== null;
+    sourcePdfToken !== null || docxUpload !== null;
   const words = useMemo(() => content.trim().split(/\s+/).filter(Boolean).length, [content]);
   const profileDraft = useMemo(
     () => ({
@@ -433,6 +442,7 @@ export default function HuntingPage() {
       setContent(response.document.content);
       setSourceName(response.document.sourceName);
       setSourceFormat(response.document.sourceFormat);
+      setDocxUpload(response.document.sourceDocxToken ? { content: response.document.content, token: response.document.sourceDocxToken } : null);
       setSourcePdfToken(response.document.sourcePdfToken);
       setDraftUndo(null);
       showCvEditor();
@@ -459,12 +469,13 @@ export default function HuntingPage() {
         content,
         sourceName,
         sourceFormat,
-        sourcePdfToken,
+        sourcePdfToken: sourcePdfToken ?? (docxUpload?.content === content ? docxUpload.token : null),
         expectedVersion: savedCv?.version ?? 0,
       });
       setSavedCv(response.cv);
       setContent(response.cv.content);
       setSourcePdfToken(null);
+      setDocxUpload(null);
       setDraftUndo(null);
       setNotice({ kind: "success", text: "Canonical CV saved privately in ORION." });
     } catch (error) {
@@ -532,6 +543,7 @@ export default function HuntingPage() {
       setSourceName(response.cv.sourceName);
       setSourceFormat(response.cv.sourceFormat);
       setSourcePdfToken(null);
+      setDocxUpload(null);
       setWarnings([]);
       showCvEditor();
       setNotice({ kind: "success", text: "The previous saved CV version was restored." });
@@ -539,6 +551,27 @@ export default function HuntingPage() {
       setNotice({ kind: "error", text: errorMessage(error) });
     } finally {
       setUndoing(false);
+    }
+  }
+
+  async function prepareDocuments(job?: HuntingJob) {
+    if (tailoring || !savedCv || dirty) return;
+    if (job) {
+      setListingUrl(job.url);
+      setListingDetails([job.title, job.company, job.descriptionExcerpt].filter(Boolean).join("\n"));
+      tailorPanel.current?.scrollIntoView({ block: "center" });
+    }
+    setTailoring(true);
+    setTailorError("");
+    setPacket(null);
+    try {
+      const input = job ? { jobId: job.id } : { url: listingUrl.trim(), details: listingDetails.trim() };
+      const result = await api.tailorCv({ ...input, expectedVersion: savedCv.version });
+      setPacket(result.packet);
+    } catch (error) {
+      setTailorError(errorMessage(error));
+    } finally {
+      setTailoring(false);
     }
   }
 
@@ -562,6 +595,7 @@ export default function HuntingPage() {
   }
 
   function discard() {
+    setDocxUpload(null);
     setContent(savedCv?.content ?? "");
     setSourceName(savedCv?.sourceName ?? null);
     setSourceFormat(savedCv?.sourceFormat ?? null);
@@ -799,6 +833,10 @@ export default function HuntingPage() {
                     <p className="hunting-job__excerpt">{job.descriptionExcerpt}</p>
                     {job.matchReasons.length ? <ul>{job.matchReasons.slice(0, 3).map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
                     <div className="hunting-job__actions">
+                      <button className="hunting-filter-button" onClick={() => void prepareDocuments(job)}
+                        disabled={tailoring || !savedCv || dirty}>
+                        <FileText size={13} /> Tailor CV &amp; letter
+                      </button>
                       <button
                         className="hunting-apply-button"
                         onClick={() => void runApplication(job, Boolean(application))}
@@ -991,6 +1029,26 @@ export default function HuntingPage() {
         </HoloPanel>
 
         <div className="hunting-side-column">
+          <div ref={tailorPanel}>
+            <HoloPanel title="Tailor CV and cover letter">
+              <form onSubmit={event => { event.preventDefault(); void prepareDocuments(); }}>
+                <label>Job link
+                  <input type="url" className="hunting-prompt" placeholder="https://…" value={listingUrl}
+                    disabled={tailoring} maxLength={4000} onChange={event => { setListingUrl(event.target.value); setPacket(null); setTailorError(""); }} />
+                </label>
+                <label>Job details
+                  <textarea className="hunting-prompt" placeholder="Paste the description here, or use the job link above."
+                    value={listingDetails} disabled={tailoring} maxLength={24000} onChange={event => { setListingDetails(event.target.value); setPacket(null); setTailorError(""); }} />
+                </label>
+                <button className="btn-hud hunting-revise-button" disabled={tailoring || !savedCv || dirty || !(listingUrl.trim() || listingDetails.trim())}>
+                  {tailoring ? "Preparing documents…" : "Prepare CV and letter"}
+                </button>
+              </form>
+              {(!savedCv || dirty) && <p className="hunting-panel-copy">Save your CV before preparing a job-specific copy.</p>}
+              {tailorError && <p role="alert">{tailorError}</p>}
+              {packet && <TailoredDocuments packet={packet} />}
+            </HoloPanel>
+          </div>
           <HoloPanel title="Prompt editor">
             <p className="hunting-panel-copy">J.A.R.V.I.S. uses OAuth GPT-5.6 Terra to prepare a factual draft. It cannot invent missing experience or sensitive details.</p>
             <textarea

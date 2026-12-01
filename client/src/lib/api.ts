@@ -229,7 +229,18 @@ export type CanonicalCv = {
   version: number;
   updatedAt: string;
 };
+export type TailoredApplication = {
+  format: "pdf" | "docx" | "md" | "txt";
+  file: string;
+  role: string;
+  letter: string;
+  projects: { name: string; url: string }[];
+  changes: number;
+  warning: string;
+};
+
 export type CvUploadDocument = {
+  sourceDocxToken?: string | null;
   content: string;
   sourceName: string;
   sourceFormat: string;
@@ -731,6 +742,8 @@ export const api = {
       sourceName,
       sourcePdfToken,
     }),
+  tailorCv: (input: { expectedVersion: number; jobId?: string; url?: string; details?: string }) =>
+    postHuntingJson<{ ok: true; packet: TailoredApplication }>("/hunting/cv/tailor", input),
   proposeCvMemory: () =>
     postHuntingJson<{ ok: true; created: boolean; proposal: { id: string; status: string } }>(
       "/hunting/cv/memory-proposal",
