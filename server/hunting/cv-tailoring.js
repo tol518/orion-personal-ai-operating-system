@@ -45,7 +45,7 @@ export async function tailorCv(input, { cvs, jobs, compose, projects = githubPro
     "If the evidence is only a login page, bot challenge, or unrelated page and contains no usable job details, return {\"unreadableJob\":true}.",
     "Choose relevant GitHub projects from the supplied repositories. Use their names, languages and descriptions as evidence only. Never invent results, employment, skills, seniority or authorship of team work.",
     "Private projects are eligible on the same basis as public ones. Describe their relevant work without presenting private repository URLs as public portfolio links.",
-    "Rewrite content in existing numbered CV slots. Preserve sections, headings, order, dates, contact details, bullet markers and all surrounding formatting. Each new line must fit the same physical width as its old line. Prefer shorter text. Leave unsuitable slots unchanged. Do not change project labels while leaving incompatible descriptions or links.",
+    "Rewrite content in existing numbered CV slots. Preserve sections, headings, order, dates, contact details, bullet markers and all surrounding formatting. Each new line must fit the same physical width as its old line. For physical layouts aim for at most 75% of the original line length. Make a few independently useful edits that still read correctly if another edit cannot fit. Never split a proposed change across slots. Leave unsuitable slots unchanged. Do not change project labels while leaving incompatible descriptions or links.",
     "Write the letter in the candidate's voice using their actual CV and the specific job's requirements. Use the employer and candidate names only when known. No placeholders. Only mention projects supported by the evidence.",
     'Return JSON: {"edits":[{"id":"slot id","text":"single replacement line"}],"projects":["exact owner/repo"],"letter":"complete letter","role":"short job title"}.',
   ].join("\n");
@@ -70,14 +70,40 @@ export async function tailorCv(input, { cvs, jobs, compose, projects = githubPro
         if (!repo) throw bad("Use only projects returned by GitHub.");
         return { name: repo.name, url: repo.url };
       });
-      const changed = Object.keys(edits).length;
-      const file = changed ? (await layout(format, source, edits)).file : source.toString("base64");
+      const { file, changed, omitted } = await applyLayoutEdits(format, source, edits, layout);
       if (cvs.get()?.version !== cv.version) throw bad("The saved CV changed during tailoring. Try again.", 409);
       return { format, file, letter: draft.letter.trim(), role: String(draft.role ?? job?.title ?? "Application").slice(0, 100),
-        projects: selected, changes: changed, warning: [warning, changed ? "" : "The model proposed no changes to the CV."].filter(Boolean).join(" ") };
+        projects: selected, changes: changed, warning: [warning, omitted ? `Kept the original wording on ${omitted} line(s) to preserve the layout.` : "", changed ? "" : "The model proposed no changes to the CV."].filter(Boolean).join(" ") };
     } catch (error) {
       if (attempt === 2 || error.statusCode === 409) throw error;
       feedback += "\nPrevious draft could not be applied: " + error.message + " Correct the draft; keep other valid edits.";
     }
+  }
+}
+
+async function applyLayoutEdits(format, source, edits, layout) {
+  const entries = Object.entries(edits);
+  if (!entries.length) return { file: source.toString("base64"), changed: 0 };
+  const layoutConflict = error => /^(?:Shorten the replacement|Keep slot |Use characters available|The edited text could not be verified)/.test(error.message);
+  try {
+    return { file: (await layout(format, source, edits)).file, changed: entries.length };
+  } catch (error) {
+    if (!layoutConflict(error) || entries.length === 1 || entries.length > 12) throw error;
+    // Recheck each cumulative set against the original. Only deliver a file
+    // whose combined changes passed the same positional verification.
+    const accepted = Object.create(null);
+    let file;
+    for (const [id, value] of entries) {
+      accepted[id] = value;
+      try {
+        file = (await layout(format, source, accepted)).file;
+      } catch (lineError) {
+        if (!layoutConflict(lineError)) throw lineError;
+        delete accepted[id];
+      }
+    }
+    if (!file) throw error;
+    const changed = Object.keys(accepted).length;
+    return { file, changed, omitted: entries.length - changed };
   }
 }

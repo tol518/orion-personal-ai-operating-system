@@ -64,3 +64,20 @@ test("includes public and authorized private projects owned by the authenticated
   const found = await githubProjects({token:"test-only", fetchImpl});
   assert.deepEqual(found.map(r => [r.name, r.private]), [[repo.name, false], ["candidate/private-tool", true]]);
 });
+
+test("returns verified independent PDF edits when another line does not fit", async () => {
+  const services = {
+    ...deps(),
+    cvs: { get: () => cv, sourcePdfFor: () => ({ data: Buffer.from("original") }) },
+    compose: async () => JSON.stringify({ edits: [{ id: "1", text: "Long replacement" }, { id: "2", text: "Transit maps" }], letter, projects: [] }),
+    layout: async (_format, _source, edits) => {
+      if (!edits) return { slots: [{ id: "1", text: "Short" }, { id: "2", text: "Accessible transit mapping software" }] };
+      if (edits["1"]) throw new Error("Shorten the replacement for slot 1 to fit its original width.");
+      return { file: "verified" };
+    },
+  };
+  const packet = await tailorCv({ details: "Transit developer", expectedVersion: 2 }, services);
+  assert.equal(packet.changes, 1);
+  assert.equal(packet.file, "verified");
+  assert.match(packet.warning, /original wording on 1 line/);
+});

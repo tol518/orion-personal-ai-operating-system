@@ -1,0 +1,49 @@
+.agent-room-viewport { min-width: 0; overflow-x: auto; display: grid; scrollbar-width: thin; }
+.agent-room-viewport .agent-room-scene { container-type: inline-size; min-width: 610px; }
+.agent-room-viewport .room-character {
+  width: clamp(66px, 10cqw, 106px); height: clamp(88px, 14cqw, 142px);
+  transform: translate(-50%, -85%); z-index: var(--agent-depth);
+  will-change: auto;
+}
+.agent-room-viewport .room-character__sprite {
+  width: 75%; height: 84%; bottom: 16%;
+}
+.agent-room-viewport .room-character__plate {
+  min-width: 0; max-width: 116px; width: max-content;
+  bottom: auto; top: 84%; border-radius: 5px; padding: 3px 6px;
+  display: flex; gap: 4px; align-items: center; box-shadow: 0 2px 5px #02081099;
+}
+.room-character__plate .room-character__status {
+  font-size: 0; margin: 0; gap: 0; order: -1;
+}
+.room-character__plate .room-character__status i { width: 5px; height: 5px; }
+.agent-room-viewport .room-character__plate small, .agent-room-viewport .room-character__hint { display: none; }
+.agent-room-viewport .room-character__plate strong { font-size: clamp(8px, 1.05cqw, 11px); }
+.agent-room-viewport .room-character__bubble { display: none; top: -1.8rem; left: 20%; }
+.agent-room-viewport .room-character:is(:hover,:focus-visible) { z-index: 110; }
+.agent-room-viewport .room-character:is(:hover,:focus-visible) .room-character__bubble { display: block; }
+.agent-room-viewport .room-character:focus-visible .room-character__plate,
+.agent-room-viewport .room-character--selected .room-character__plate { border-color: #71c7c0; }
+.agent-room-viewport .agent-room-interaction-tip { z-index: 99; pointer-events: none; }
+.room-agent-builtin { position: absolute; inset: 0; display: grid; align-items: center; filter: hue-rotate(var(--agent-hue)); }
+.room-agent-builtin .room-atlas { position: relative; width: 100%; aspect-ratio: 1; }
+.room-atlas { position: absolute; inset: 0; display: block; overflow: hidden; }
+.room-atlas--left { transform: scaleX(-1); }
+.room-atlas img {
+  position: absolute; top: 0; left: 0; max-width: none; max-height: none;
+  transform: var(--pose-a); image-rendering: pixelated; pointer-events: none;
+}
+.room-atlas__cycle { animation: room-atlas-poses .58s step-end infinite; }
+.room-atlas--working img { animation-duration: .44s; }
+.room-atlas--dancing img { animation-duration: .38s; }
+.room-atlas__placeholder {
+  position: absolute; inset: 30% 18% 12%; display: grid; place-items: center;
+  border: 1px solid #527589; border-radius: 40%; background: #162837; color: #d2edff;
+}
+@keyframes room-atlas-poses {
+  0%, 100% { transform: var(--pose-a); }
+  50% { transform: var(--pose-b); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-atlas__cycle, .agent-room-viewport .black-noir-pet, .agent-room-viewport .codex-pet { animation: none !important; }
+}

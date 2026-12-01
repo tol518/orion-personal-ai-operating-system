@@ -8,6 +8,12 @@ Create a [fine-grained personal access token](https://github.com/settings/person
 
 Set `GITHUB_MCP_TOKEN` in the Orion server's private environment (or `server/.env` when launching from that directory) and restart the server. Keep the token on the server. Renew it when it expires.
 
+## CLI models
+
+Set `ORION_CODEX_CLI` to the signed-in Codex executable on the Orion host and restart Orion. Use the same ChatGPT account as the gateway’s Codex runtime. Orion refreshes the OpenAI choices at gateway connection and every 15 minutes. It checks the CLI output against its recent account cache before applying additions or removals. A failed refresh leaves the last working configuration available.
+
+The CV editor prefers `openai/gpt-6.1-terra`. Set `ORION_CV_EDITOR_MODEL` to choose another model. With sync enabled, an unavailable preference uses the CLI’s highest-priority visible model. The next CV request uses the preferred model once it appears. Without sync, the configured model must be enabled in the gateway.
+
 ## Original document layout
 
 Text and Markdown copies retain line structure. Word copies edit existing runs inside the saved DOCX. Older Word uploads retained only extracted text and need a one-time re-upload and save of the original file. PDF copies edit text in place using the source font and positions. A replacement that cannot fit is returned for revision. If the saved layout cannot be edited, the request reports an error.

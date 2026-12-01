@@ -1,6 +1,7 @@
 """Edit existing text slots in a CV; the template and all unchanged content come from the upload."""
 import base64
 import io
+from pathlib import Path
 import json
 import re
 import sys
@@ -42,6 +43,27 @@ def docx(data, edits):
     return slots, output.getvalue()
 
 
+def typeface_key(name):
+    return re.sub(r"[^a-z0-9]", "", name.split("+")[-1].lower()).removesuffix("regular")
+
+
+def installed_typeface(fitz, name, original, text):
+    # A subset may omit letters needed by a replacement. Use the installed
+    # typeface only if its identity and original glyph advances agree.
+    normalized = typeface_key(name)
+    for path in Path("/System/Library/Fonts/Supplemental").glob("*.ttf"):
+        if typeface_key(path.stem) != normalized:
+            continue
+        data = path.read_bytes()
+        candidate = fitz.Font(fontbuffer=data)
+        if candidate.name == original.name and all(
+            abs(candidate.glyph_advance(ord(c)) - original.glyph_advance(ord(c))) < 0.001
+            for c in set(text)
+        ):
+            return candidate, data
+    return None
+
+
 def pdf(data, edits):
     try:
         import pymupdf as fitz
@@ -55,7 +77,7 @@ def pdf(data, edits):
         links = [fitz.Rect(link["from"]) for link in page.get_links()]
         fonts = {}
         for xref, _, _, name, _, *_ in page.get_fonts():
-            fonts.setdefault(name.split("+")[-1], []).append(xref)
+            fonts.setdefault(typeface_key(name), []).append(xref)
         expected_text = []
         pending = []
         for block in page.get_text("dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)["blocks"]:
@@ -71,18 +93,26 @@ def pdf(data, edits):
                     slots.append({"id": key, "text": text})
                     if key not in edits:
                         continue
-                    candidates = fonts.get(name, [])
-                    if len(set(candidates)) != 1:
-                        raise ValueError("Keep slot " + key + " unchanged; its original font is unavailable.")
-                    xref = candidates[0]
-                    font_data = doc.extract_font(xref)[3]
-                    try:
-                        font = fitz.Font(fontbuffer=font_data) if font_data else fitz.Font(fontname=name)
-                    except Exception:
-                        raise ValueError("Keep slot " + key + " unchanged; its original font is unsupported.")
+                    candidates = fonts.get(typeface_key(name), [])
                     new = edits[key]
-                    if any(not font.has_glyph(ord(c)) for c in new):
-                        raise ValueError("Use characters available in the original font for slot " + key)
+                    original = None
+                    for xref in dict.fromkeys(candidates):
+                        font_data = doc.extract_font(xref)[3]
+                        try:
+                            font = fitz.Font(fontbuffer=font_data) if font_data else fitz.Font(fontname=name)
+                        except Exception:
+                            continue
+                        if all(font.has_glyph(ord(c)) for c in text):
+                            original = (font, xref)
+                            if all(font.has_glyph(ord(c)) for c in new):
+                                break
+                    else:
+                        replacement = installed_typeface(fitz, name, original[0], text) if original else None
+                        if not replacement or not all(replacement[0].has_glyph(ord(c)) for c in new):
+                            raise ValueError("Keep slot " + key + " unchanged or use glyphs from its original font.")
+                        font, font_data = replacement
+                        # Separate the installed resource from the embedded subset.
+                        xref = "Full" + str(original[1])
                     if font.text_length(new, fontsize=span["size"]) > box.width + 0.5:
                         raise ValueError("Shorten the replacement for slot " + key + " to fit its original width.")
                     expected_text[-1] = (span["origin"], new)

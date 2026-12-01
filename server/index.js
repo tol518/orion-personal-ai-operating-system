@@ -8,6 +8,8 @@ import fs from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import express from "express";
 import dotenv from "dotenv";
+import { startCliModelSync } from "./cli-model-catalog.js";
+import { registerRoomSprites } from "./room-sprites.js";
 import { GatewayClient } from "./gateway.js";
 import { DeviceFiles, LONGEST_UPLOAD_MS, parseFileRoots, parseStreamUrl } from "./device-files.js";
 import { FileDrops, parseDropLimit } from "./file-drops.js";
@@ -205,6 +207,7 @@ const deviceFiles = new DeviceFiles({
     maxBytes: parseDropLimit(process.env.ORION_DROP_MAX_MB),
   }),
 });
+const resolveCvModel = startCliModelSync(gateway, process.env.ORION_CODEX_CLI);
 gateway.start();
 const windowsScreen = new WindowsScreenBridge({
   url: process.env.WINDOWS_SCREEN_BRIDGE_URL,
@@ -263,7 +266,7 @@ const extractionScheduler = new ExtractionScheduler({
 });
 const executionTargets = new ExecutionTargetStore(databasePath);
 const cvs = new CvStore(databasePath);
-const cvEditor = new CvEditorService({ gateway });
+const cvEditor = new CvEditorService({ gateway, resolveModel: resolveCvModel });
 const jobHunts = new JobHuntStore(databasePath);
 // Hunting turns browse real sites through a Codex-routed model, so their ceilings are
 // generous and operator-tunable; a turn that hits one is aborted, never abandoned.
@@ -782,6 +785,8 @@ app.post("/api/sessions", async (req, res) => {
   }
 });
 
+registerRoomSprites(app, agentProfiles, attachmentStore);
+
 app.get("/api/agents", async (_req, res) => {
   try {
     const result = await gateway.request("agents.list", {});
@@ -798,6 +803,7 @@ app.get("/api/agents", async (_req, res) => {
               role: profile.role,
               appearance: {
                 spriteSheetUrl: spriteSheet.url,
+                roomSpriteUrl: `/api/agents/${encodeURIComponent(agent.id)}/room-sprite/${encodeURIComponent(profile.updatedAt)}`,
                 attachmentId: spriteSheet.id,
                 source: "uploaded",
                 model: profile.appearanceModel,

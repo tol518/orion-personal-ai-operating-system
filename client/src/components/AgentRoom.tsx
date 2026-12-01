@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, type AgentAnimationSpec, type AgentModels } from "../lib/api";
+import "./agent-room-scene.css";
 import CreateAgentDialog from "./CreateAgentDialog";
 
 export type AgentRoomAgent = {
@@ -27,6 +28,7 @@ export type AgentRoomAgent = {
   model?: { primary?: string };
   appearance?: {
     spriteSheetUrl: string;
+    roomSpriteUrl?: string;
     attachmentId: string;
     source: "uploaded";
     model: string | null;
@@ -110,28 +112,33 @@ const DEFAULT_ANIMATION_SPEC: AgentAnimationSpec = {
   },
 };
 
-// The planning table occupies the center of the background (roughly x: 43–64%,
-// y: 46–73%). This route stays outside its expanded visual collision boundary,
-// so a full-size character and nameplate always pass around it rather than over it.
+// Space walkers by distance along the perimeter so the whole group can move
+// around the planning table without converging on the same corner.
 const IDLE_ROUTE: Waypoint[] = [
-  { x: 24, y: 34 },
-  { x: 16, y: 52 },
-  { x: 20, y: 82 },
-  { x: 40, y: 84 },
-  { x: 70, y: 84 },
-  { x: 84, y: 79 },
-  { x: 84, y: 48 },
-  { x: 74, y: 34 },
+  { x: 12, y: 46 }, { x: 12, y: 85 }, { x: 88, y: 85 }, { x: 88, y: 46 },
 ];
+const segmentLengths = IDLE_ROUTE.map((a, i) => {
+  const b = IDLE_ROUTE[(i + 1) % IDLE_ROUTE.length];
+  return Math.hypot(b.x - a.x, (b.y - a.y) * 0.7);
+});
+const perimeter = segmentLengths.reduce((sum, length) => sum + length, 0);
 
-const WORK_POSITIONS: Waypoint[] = [
-  { x: 27, y: 37 },
-  { x: 57, y: 37 },
-  { x: 84, y: 37 },
-  { x: 84, y: 64 },
-  { x: 39, y: 70 },
-  { x: 24, y: 68 },
-];
+function routePoint(progress: number): Waypoint {
+  let distance = (progress % 1) * perimeter;
+  for (const [i, length] of segmentLengths.entries()) {
+    if (distance <= length) {
+      const a = IDLE_ROUTE[i], b = IDLE_ROUTE[(i + 1) % IDLE_ROUTE.length];
+      return { x: a.x + (b.x - a.x) * distance / length, y: a.y + (b.y - a.y) * distance / length };
+    }
+    distance -= length;
+  }
+  return IDLE_ROUTE[0];
+}
+
+function deskPoint(index: number, count: number): Waypoint {
+  const columns = Math.max(3, Math.ceil(count / 2));
+  return { x: 12 + (index % columns) * 76 / (columns - 1), y: index < columns ? 31 : 61 };
+}
 
 function agentIdFromSessionKey(key: string): string | null {
   const match = /^agent:([^:]+):/.exec(key);
@@ -246,41 +253,31 @@ function resolveRoomAgents(
 }
 
 function CustomAgentSprite({
-  url,
-  animationSpec = DEFAULT_ANIMATION_SPEC,
-  motion = "chilling",
-  facing = "right",
-  compact = false,
+  url, original, name, animationSpec = DEFAULT_ANIMATION_SPEC, motion = "chilling", facing = "right",
 }: {
   url: string;
+  original?: string;
+  name: string;
   animationSpec?: AgentAnimationSpec;
   motion?: MotionState | "dancing";
   facing?: Facing;
-  compact?: boolean;
 }) {
-  const frames = motion === "chilling" ? animationSpec.animations.idle : animationSpec.animations[motion];
-  const columns = Math.max(1, animationSpec.columns);
-  const rows = Math.max(1, animationSpec.rows);
-
-  return (
-    <span
-      className={`custom-agent-sprite custom-agent-sprite--${motion} custom-agent-sprite--${facing} ${compact ? "custom-agent-sprite--compact" : ""}`}
-      aria-hidden="true"
-    >
-      {frames.map((frame, index) => (
-        <span
-          key={`${frame}-${index}`}
-          className={`custom-agent-sprite__frame custom-agent-sprite__frame--${frames.length === 1 ? "single" : index === 0 ? "a" : "b"}`}
-          style={{
-            "--custom-sprite-url": `url("${url}")`,
-            "--custom-grid-size": `${columns * 100}% ${rows * 100}%`,
-            "--custom-frame-x": `${columns === 1 ? 0 : ((frame % columns) / (columns - 1)) * 100}%`,
-            "--custom-frame-y": `${rows === 1 ? 0 : (Math.floor(frame / columns) / (rows - 1)) * 100}%`,
-          } as CSSProperties}
-        />
-      ))}
-    </span>
-  );
+  const [failed, setFailed] = useState<string>();
+  const [loaded, setLoaded] = useState<string>();
+  const src = failed === url ? original : url;
+  const frames = animationSpec.animations[motion === "chilling" ? "idle" : motion];
+  const { columns, rows } = animationSpec;
+  const position = (frame: number) =>
+    `translate(${-(frame % columns) * 100 / columns}%, ${-Math.floor(frame / columns) * 100 / rows}%)`;
+  return <span className={`room-atlas room-atlas--${motion} room-atlas--${facing}`} aria-hidden="true">
+    {(!loaded || loaded !== src) && <span className="room-atlas__placeholder">{name.slice(0, 1)}</span>}
+    {src && <img src={src} alt="" draggable={false}
+      className={frames.length > 1 ? "room-atlas__cycle" : undefined}
+      onLoad={() => setLoaded(src)} onError={() => { setLoaded(undefined); setFailed(url); }}
+      style={{ width: `${columns * 100}%`, height: `${rows * 100}%`,
+        visibility: loaded === src ? "visible" : "hidden",
+        "--pose-a": position(frames[0]), "--pose-b": position(frames[1] ?? frames[0]) } as CSSProperties} />}
+  </span>;
 }
 
 function CodexPet({
@@ -333,7 +330,7 @@ function BlackNoirPet({
 
 function AgentPortrait({ agent, compact = false }: { agent: RoomAgent; compact?: boolean }) {
   if (agent.appearance?.spriteSheetUrl) {
-    return <CustomAgentSprite url={agent.appearance.spriteSheetUrl} animationSpec={agent.appearance.animationSpec} compact={compact} />;
+    return <CustomAgentSprite name={agent.name} url={agent.appearance.roomSpriteUrl || agent.appearance.spriteSheetUrl} original={agent.appearance.spriteSheetUrl} animationSpec={agent.appearance.animationSpec} />;
   }
   if (agent.id === CODEX_AGENT_ID) return <CodexPet compact={compact} />;
   if (agent.id === BLACK_NOIR_AGENT_ID) return <BlackNoirPet compact={compact} />;
@@ -345,7 +342,7 @@ function AgentPortrait({ agent, compact = false }: { agent: RoomAgent; compact?:
   return (
     <img
       className={`room-agent-art ${compact ? "room-agent-art--compact" : ""}`}
-      src="/agent-room/jarvis-cropped.png"
+      src="/agent-room/orion-portrait.webp"
       alt=""
       draggable={false}
       style={portraitStyle}
@@ -363,7 +360,7 @@ function AgentSprite({
   facing: Facing;
 }) {
   if (agent.appearance?.spriteSheetUrl) {
-    return <CustomAgentSprite url={agent.appearance.spriteSheetUrl} animationSpec={agent.appearance.animationSpec} motion={motion} facing={facing} />;
+    return <CustomAgentSprite name={agent.name} url={agent.appearance.roomSpriteUrl || agent.appearance.spriteSheetUrl} original={agent.appearance.spriteSheetUrl} animationSpec={agent.appearance.animationSpec} motion={motion} facing={facing} />;
   }
   if (agent.id === CODEX_AGENT_ID) {
     return <CodexPet motion={motion} facing={facing} />;
@@ -375,99 +372,30 @@ function AgentSprite({
   const spriteStyle = {
     "--agent-hue": agent.id === "main" ? "0deg" : `${agent.variant * 42 + 34}deg`,
   } as CSSProperties;
-  const frameSet =
-    motion === "walking"
-      ? ["jarvis-walk-a.png", "jarvis-walk-b.png"]
-      : motion === "working"
-        ? ["jarvis-work-a.png", "jarvis-work-b.png"]
-        : motion === "sitting"
-          ? ["jarvis-sit.png"]
-          : ["jarvis-stand.png"];
-  const effectiveFacing = motion === "working" ? "right" : facing;
-
-  return (
-    <span
-      className={`room-agent-frames room-agent-frames--${motion} room-agent-frames--${effectiveFacing}`}
-      style={spriteStyle}
-      aria-hidden="true"
-    >
-      {frameSet.map((frame, frameIndex) => (
-        <img
-          key={frame}
-          className={`room-agent-frame room-agent-frame--${frameSet.length === 1 ? "single" : frameIndex === 0 ? "a" : "b"}`}
-          src={`/agent-room/${frame}`}
-          alt=""
-          draggable={false}
-        />
-      ))}
-    </span>
-  );
+  return <span className="room-agent-builtin" style={spriteStyle}>
+    <CustomAgentSprite url="/agent-room/orion-poses.webp" name={agent.name}
+      motion={motion === "dancing" ? "chilling" : motion} facing={motion === "working" ? "right" : facing} />
+  </span>;
 }
 
 function RoomCharacter({
   agent,
-  index,
-  selected,
-  onSelect,
+  point, facing, motion, selected, onSelect,
 }: {
   agent: RoomAgent;
-  index: number;
+  point: Waypoint;
+  facing: Facing;
+  motion: MotionState;
   selected: boolean;
   onSelect: () => void;
 }) {
-  const startIndex = hash(agent.id) % IDLE_ROUTE.length;
-  const [waypointIndex, setWaypointIndex] = useState(startIndex);
-  const [motion, setMotion] = useState<MotionState>(agent.state === "ready" ? "chilling" : "working");
   const [dancing, setDancing] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const [facing, setFacing] = useState<Facing>("right");
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setReduceMotion(media.matches);
-    sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, []);
-
-  useEffect(() => {
-    if (agent.state !== "ready" || reduceMotion) {
-      setMotion(agent.state === "running" ? "working" : "chilling");
-      return;
-    }
-
-    let timer: ReturnType<typeof setTimeout>;
-    const walk = () => {
-      setMotion("walking");
-      setWaypointIndex((current) => {
-        const next = (current + 1) % IDLE_ROUTE.length;
-        setFacing(IDLE_ROUTE[next].x < IDLE_ROUTE[current].x ? "left" : "right");
-        return next;
-      });
-      timer = setTimeout(() => {
-        setMotion((current) => (current === "walking" ? "chilling" : current));
-        timer = setTimeout(walk, 2600 + (hash(agent.id) % 1100));
-      }, 4800 + (hash(`${agent.id}:walk`) % 1200));
-    };
-
-    // Hold the first idle pose long enough to read as a real rest, then rejoin
-    // the room route. J.A.R.V.I.S. starts at the lounge-side sitting point.
-    timer = setTimeout(walk, 4200 + (hash(`${agent.id}:start`) % 1200));
-    return () => clearTimeout(timer);
-  }, [agent.id, agent.state, reduceMotion]);
-
-  const point =
-    agent.state === "ready" && !reduceMotion
-      ? IDLE_ROUTE[waypointIndex]
-      : WORK_POSITIONS[index % WORK_POSITIONS.length];
   const style = {
-    "--agent-x": `${point.x}%`,
-    "--agent-y": `${point.y}%`,
-    "--move-seconds": motion === "walking" ? "5.2s" : "0.8s",
+    "--agent-x": `${point.x}%`, "--agent-y": `${point.y}%`,
+    "--move-seconds": motion === "walking" ? "4.8s" : "0.6s",
+    "--agent-depth": Math.round(point.y),
   } as CSSProperties;
-  const restingMotion: MotionState =
-    motion === "chilling" && waypointIndex === 1 ? "sitting" : motion;
-  const visibleMotion = dancing ? "dancing" : restingMotion;
+  const visibleMotion = dancing ? "dancing" : motion;
   const activityLabel =
     dancing
       ? "DANCE MODE"
@@ -524,6 +452,30 @@ export default function AgentRoom({ agents, sessions, connected, onOpenSession, 
     () => resolveRoomAgents(agents, sessions, connected),
     [agents, sessions, connected],
   );
+  const [step, setStep] = useState(0);
+  const [walking, setWalking] = useState(false);
+  const walkers = roomAgents.filter(agent => agent.state === "ready");
+  const seated = roomAgents.filter(agent => agent.state !== "ready");
+  const hasWalkers = walkers.length > 0;
+  useEffect(() => {
+    if (!hasWalkers) return;
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let interval: number, stop: number;
+    const schedule = () => {
+      window.clearInterval(interval);
+      window.clearTimeout(stop);
+      setWalking(false);
+      if (media.matches) return;
+      interval = window.setInterval(() => {
+        setWalking(true);
+        setStep(n => n + 1);
+        stop = window.setTimeout(() => setWalking(false), 4800);
+      }, 7600);
+    };
+    schedule();
+    media.addEventListener("change", schedule);
+    return () => { media.removeEventListener("change", schedule); window.clearInterval(interval); window.clearTimeout(stop); };
+  }, [hasWalkers]);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [modelChoices, setModelChoices] = useState<Record<string, AgentModels>>({});
   const [modelOverrides, setModelOverrides] = useState<Record<string, string>>({});
@@ -663,23 +615,25 @@ export default function AgentRoom({ agents, sessions, connected, onOpenSession, 
       </header>
 
       <div className="agent-room-shell">
-        <div className="agent-room-scene" aria-label="Live OpenClaw agent room">
+        <div className="agent-room-viewport"><div className="agent-room-scene" aria-label="Live OpenClaw agent room">
           <img
             className="agent-room-scene__background"
-            src="/agent-room/industrial-office.png"
+            src="/agent-room/office-map.webp"
+            fetchPriority="high" width={1536} height={1024}
             alt=""
             draggable={false}
           />
 
-          {roomAgents.map((agent, index) => (
-            <RoomCharacter
-              key={agent.id}
-              agent={agent}
-              index={index}
-              selected={agent.id === selectedAgent?.id}
-              onSelect={() => setSelectedAgentId(agent.id)}
-            />
-          ))}
+          {roomAgents.map(agent => {
+            const roaming = agent.state === "ready";
+            const progress = roaming ? walkers.indexOf(agent) / walkers.length + step / 24 : 0;
+            const point = roaming ? routePoint(progress) : deskPoint(seated.indexOf(agent), seated.length);
+            const motion = roaming ? (walking ? "walking" : point.x < 18 ? "sitting" : "chilling")
+              : agent.state === "running" ? "working" : "chilling";
+            return <RoomCharacter key={agent.id} agent={agent} point={point} motion={motion}
+              facing={roaming && routePoint(progress + 0.001).x < point.x ? "left" : "right"}
+              selected={agent.id === selectedAgent?.id} onSelect={() => setSelectedAgentId(agent.id)} />;
+          })}
 
           {!roomAgents.length ? (
             <div className="agent-room-empty" role="status">
@@ -699,6 +653,7 @@ export default function AgentRoom({ agents, sessions, connected, onOpenSession, 
           </div>
         </div>
 
+        </div>
         <aside className="agent-room-inspector" aria-label="Selected agent telemetry">
           {selectedAgent ? (
             <>

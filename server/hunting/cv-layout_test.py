@@ -11,6 +11,27 @@ spec.loader.exec_module(layout)
 
 
 class LayoutTest(unittest.TestCase):
+    @unittest.skipUnless(Path("/System/Library/Fonts/Supplemental/Georgia.ttf").exists(), "macOS Georgia font")
+    def test_installed_typeface_requires_matching_identity_and_metrics(self):
+        font = fitz.Font(fontfile="/System/Library/Fonts/Supplemental/Georgia.ttf")
+        matched, data = layout.installed_typeface(fitz, "Georgia", font, "Transit maps")
+        self.assertEqual(matched.name, font.name)
+        self.assertTrue(data)
+        self.assertIsNone(layout.installed_typeface(fitz, "Georgia", fitz.Font("helv"), "Transit maps"))
+
+    def test_pdf_with_two_resources_for_the_same_typeface(self):
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((40, 70), "Accessible transit mapping system")
+        original_font = page.get_fonts()[0][0]
+        duplicate = doc.get_new_xref()
+        doc.update_object(duplicate, doc.xref_object(original_font))
+        resources = int(doc.xref_get_key(page.xref, "Resources")[1].split()[0])
+        doc.xref_set_key(resources, "Font/Other", f"{duplicate} 0 R")
+        _, edited = layout.pdf(doc.tobytes(), {"0": "Transit maps"})
+        result = fitz.open(stream=edited, filetype="pdf")
+        self.assertEqual(result[0].get_text().strip(), "Transit maps")
+
     def test_pdf_replacement_keeps_page_and_type(self):
         doc = fitz.open()
         page = doc.new_page(width=500, height=700)

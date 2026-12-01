@@ -12,6 +12,7 @@ import {
   FileText,
   History,
   LoaderCircle,
+  Link2,
   LockKeyhole,
   MapPin,
   MonitorSmartphone,
@@ -29,6 +30,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import "./tailor-panel.css";
 import TailoredDocuments from "./TailoredDocuments";
 import HoloPanel from "./HoloPanel";
 import { useStreamEvent } from "../hooks/useStreamEvent";
@@ -1030,24 +1032,34 @@ export default function HuntingPage() {
 
         <div className="hunting-side-column">
           <div ref={tailorPanel}>
-            <HoloPanel title="Tailor CV and cover letter">
+            <section className="tailor-panel" aria-labelledby="tailor-title">
+              <header className="tailor-heading">
+                <span className="tailor-icon"><FileText size={20} aria-hidden="true" /></span>
+                <div><h2 id="tailor-title">Tailor CV &amp; letter</h2>
+                  <p>Add a job link, a description, or both.</p></div>
+              </header>
               <form onSubmit={event => { event.preventDefault(); void prepareDocuments(); }}>
-                <label>Job link
-                  <input type="url" className="hunting-prompt" placeholder="https://…" value={listingUrl}
+                <label htmlFor="tailor-link">Job link</label>
+                <div className="tailor-url"><Link2 size={15} aria-hidden="true" />
+                  <input id="tailor-link" type="url" placeholder="https://company.com/careers/role" value={listingUrl}
                     disabled={tailoring} maxLength={4000} onChange={event => { setListingUrl(event.target.value); setPacket(null); setTailorError(""); }} />
-                </label>
-                <label>Job details
-                  <textarea className="hunting-prompt" placeholder="Paste the description here, or use the job link above."
+                </div>
+                <label htmlFor="tailor-details">Job details</label>
+                <textarea id="tailor-details" rows={3} placeholder="Paste the role description and requirements…"
                     value={listingDetails} disabled={tailoring} maxLength={24000} onChange={event => { setListingDetails(event.target.value); setPacket(null); setTailorError(""); }} />
-                </label>
-                <button className="btn-hud hunting-revise-button" disabled={tailoring || !savedCv || dirty || !(listingUrl.trim() || listingDetails.trim())}>
+                {savedCv && !dirty && <p className="tailor-source"><FileText size={14} aria-hidden="true" />
+                  <span>Using <b>{savedCv.sourceName || "your saved CV"}</b></span></p>}
+                {(!savedCv || dirty) && <p className="tailor-message">Save your CV in the editor to prepare a copy for this job.</p>}
+                <button className="tailor-primary" disabled={tailoring || !savedCv || dirty || !(listingUrl.trim() || listingDetails.trim())}>
+                  {tailoring ? <LoaderCircle size={16} className="hunting-spin" /> : <Sparkles size={16} />}
                   {tailoring ? "Preparing documents…" : "Prepare CV and letter"}
                 </button>
               </form>
-              {(!savedCv || dirty) && <p className="hunting-panel-copy">Save your CV before preparing a job-specific copy.</p>}
-              {tailorError && <p role="alert">{tailorError}</p>}
+              <div role="status" className="sr-only">{tailoring ? "Preparing your CV and cover letter." : packet ? "Your documents are ready to download." : ""}</div>
+              {tailorError && <p className="tailor-error" role="alert">{tailorError}</p>}
               {packet && <TailoredDocuments packet={packet} />}
-            </HoloPanel>
+            </section>
+
           </div>
           <HoloPanel title="Prompt editor">
             <p className="hunting-panel-copy">J.A.R.V.I.S. uses OAuth GPT-5.6 Terra to prepare a factual draft. It cannot invent missing experience or sensitive details.</p>

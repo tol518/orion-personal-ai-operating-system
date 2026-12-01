@@ -1,0 +1,44 @@
+.tailor-panel {
+  min-width: 0; padding: clamp(16px, 2vw, 23px); border: 1px solid #30425e; border-radius: 14px;
+  background: linear-gradient(135deg, #112032 0%, #0b1424 42%, #09111e 100%); color: #e5edf8;
+  font-family: Inter, system-ui, sans-serif;
+}
+.tailor-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.tailor-heading h2 { margin: 0; font-size: 1.06rem; font-weight: 650; letter-spacing: -.025em; }
+.tailor-heading p, .tailor-message, .tailor-error { margin: 4px 0 0; font-size: .76rem; line-height: 1.5; color: #aec0d4; }
+.tailor-icon { flex: none; display: grid; place-items: center; width: 38px; height: 40px; color: #9fc7ff; border: 1px solid #365780; border-radius: 10px; background: #192e47; }
+.tailor-panel form { display: grid; gap: 7px; }
+.tailor-panel label, .tailor-projects h4 { font-size: .76rem; font-weight: 600; color: #d5e2f1; }
+.tailor-url, .tailor-panel textarea {
+  border: 1px solid #35465c; border-radius: 7px; background: #080f1a; color: #e5edf8; font: inherit; font-size: .83rem;
+}
+.tailor-url { display: flex; align-items: center; gap: 9px; padding: 0 11px; margin-bottom: 8px; color: #91a9c6; }
+.tailor-url svg, .tailor-source svg, .tailor-projects svg { flex: none; }
+.tailor-url input { flex: 1; min-width: 0; height: 40px; padding: 0; outline: none; border: 0; background: transparent; color: #e5edf8; font: inherit; }
+.tailor-panel textarea { width: 100%; padding: 9px 11px; resize: vertical; min-height: 74px; line-height: 1.5; }
+.tailor-panel :is(input,textarea)::placeholder { color: #8597af; }
+.tailor-url:focus-within, .tailor-panel textarea:focus-visible { outline: 2px solid #83b7ff; outline-offset: 2px; }
+.tailor-source { display: flex; gap: 7px; align-items: center; margin: 5px 0; font-size: .73rem; color: #a4b4c9; }
+.tailor-source span { overflow-wrap: anywhere; }
+.tailor-source b { color: #cbd9e7; font-weight: 500; }
+.tailor-primary, .tailor-downloads a {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px;
+  border-radius: 7px; font-size: .8rem; font-weight: 600;
+}
+.tailor-primary { margin-top: 4px; background: #92bdff; color: #101d31; }
+.tailor-primary:hover:enabled { background: #b0cfff; }
+.tailor-primary:disabled { background: #233349; color: #a1b1c6; cursor: default; }
+.tailor-panel :is(button,a,summary):focus-visible { outline: 2px solid #9dc5ff; outline-offset: 3px; }
+.tailor-results { border-top: 1px solid #324159; margin-top: 18px; padding-top: 16px; display: grid; gap: 12px; }
+.tailor-results h3 { font-weight: 650; font-size: .95rem; }
+.tailor-downloads, .tailor-projects ul { display: flex; flex-wrap: wrap; gap: 7px; }
+.tailor-downloads a { flex: 1 1 auto; border: 1px solid #426287; padding: 6px 10px; background: #182b42; color: #cee4ff; }
+.tailor-downloads a:hover { background: #203c5b; }
+.tailor-projects ul { margin-top: 6px; }
+.tailor-projects li { max-width: 100%; }
+.tailor-projects a { display: inline-flex; align-items: center; gap: 5px; font-size: .72rem; color: #adcfff; overflow-wrap: anywhere; }
+.tailor-projects a:hover { text-decoration: underline; }
+.tailor-results details { border-top: 1px solid #253750; padding-top: 10px; font-size: .8rem; line-height: 1.6; }
+.tailor-results summary { cursor: pointer; color: #bed4ef; }
+.tailor-results details p { margin-top: 10px; overflow-wrap: anywhere; }
+.tailor-error { margin-top: 10px; color: #ffb7ac; }

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-const CV_EDITOR_MODEL = "openai/gpt-5.6-terra";
 export const CV_EDITOR_SESSION_KEY = "agent:main:dashboard:hunting-cv-editor";
 
 export class CvEditorService {
-  constructor({ gateway, timeoutMs = 120_000 }) {
+  constructor({ gateway, timeoutMs = 120_000, resolveModel = model => model, model = process.env.ORION_CV_EDITOR_MODEL || "openai/gpt-6.1-terra" }) {
     this.gateway = gateway;
+    this.model = model;
+    this.resolveModel = resolveModel;
     this.timeoutMs = timeoutMs;
     this.sessionKey = CV_EDITOR_SESSION_KEY;
     this.queue = Promise.resolve();
@@ -74,11 +75,12 @@ export class CvEditorService {
   }
 
   async #run(prompt) {
+    const model = await this.resolveModel(this.model);
     await this.gateway.request("sessions.create", {
       key: this.sessionKey,
       agentId: "main",
       label: "Hunting · CV Editor",
-      model: CV_EDITOR_MODEL,
+      model,
     });
     await this.gateway.request("sessions.reset", {
       key: this.sessionKey,
@@ -88,7 +90,7 @@ export class CvEditorService {
     await this.gateway.request("sessions.patch", {
       key: this.sessionKey,
       agentId: "main",
-      model: CV_EDITOR_MODEL,
+      model,
       thinkingLevel: "medium",
     });
 
