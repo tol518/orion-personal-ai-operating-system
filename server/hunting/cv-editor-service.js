@@ -15,6 +15,10 @@ export class CvEditorService {
     return sessionKey === this.sessionKey;
   }
 
+  composeApplication(prompt) {
+    return this.#enqueue(() => this.#run(prompt));
+  }
+
   revise(content, instruction) {
     return this.#enqueue(async () => {
       const response = await this.#run(

@@ -40,6 +40,7 @@ export async function extractCvDocument(upload) {
     content,
     sourceName,
     sourceFormat,
+    originalDocx: sourceFormat === "docx" ? buffer : null,
     originalPdf: sourceFormat === "pdf" ? buffer : null,
   };
 }
