@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { Readable } from "node:stream";
 import { deviceFileOperation, deviceFilePrograms } from "./device-file-worker.js";
-import { DROP_ROOT_ID } from "./file-drops.js";
+import { DROP_ROOT_ID, settingsFileName } from "./file-drops.js";
 
 const CHUNK_BYTES = 65536;
 export const TEXT_PREVIEW_BYTES = 256 * 1024;
@@ -105,6 +107,7 @@ class StreamTickets {
 }
 
 export function filePresentation(name) {
+  if (settingsFileName(name)) return { previewKind: "text", mimeType: "text/plain; charset=utf-8" };
   const extension = name.split(".").pop().toLowerCase();
   const images = {
     png: "image/png",
@@ -158,6 +161,42 @@ export function parseFileRange(header, size) {
   return { start, end, partial: true };
 }
 
+/**
+ * Orion's own settings files, which Files never shows although it shows other `.env` files: they
+ * hold the gateway token and the dashboard password, which no client or agent may read. Covers the
+ * server folder, its install folder and that folder's direct subfolders (backups such as
+ * `server.backup.<date>` carry copies). Matched by device and inode, so a hard link or a renamed
+ * copy inside a shared folder is refused too. Looked up again for every request, because editors
+ * save by replacing the file.
+ */
+export function orionSettingsFiles(serverDirectory) {
+  const install = path.dirname(path.resolve(serverDirectory));
+  const children = (folder) => {
+    try {
+      return fs.readdirSync(folder, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  return () => {
+    const folders = new Set([path.resolve(serverDirectory), install]);
+    for (const entry of children(install)) if (entry.isDirectory()) folders.add(path.join(install, entry.name));
+    const identities = new Set();
+    for (const folder of folders) {
+      for (const entry of children(folder)) {
+        if (!settingsFileName(entry.name)) continue;
+        try {
+          const info = fs.lstatSync(path.join(folder, entry.name), { bigint: true });
+          if (info.isFile()) identities.add(`${info.dev}:${info.ino}`);
+        } catch {
+          // Gone since the folder was read: nothing to protect.
+        }
+      }
+    }
+    return [...identities];
+  };
+}
+
 export class DeviceFiles {
   constructor({
     gateway,
@@ -166,6 +205,7 @@ export class DeviceFiles {
     worker = deviceFileOperation,
     streamUrl = null,
     drops = null,
+    protectedFiles = () => [],
   } = {}) {
     this.gateway = gateway;
     this.roots = roots;
@@ -175,12 +215,17 @@ export class DeviceFiles {
     this.tickets = new StreamTickets();
     this.noStream = new Map();
     this.drops = drops;
+    this.protectedFiles = protectedFiles;
   }
 
-  /** The worker input with this device's configured roots; dropped files are always the server's. */
+  /**
+   * The worker input with this device's configured roots; dropped files are always the server's.
+   * Every device gets the protected list: a paired computer may be the server itself.
+   */
   withRoots(deviceId, input) {
-    if (deviceId === "local" && this.drops && input.rootId === DROP_ROOT_ID) return { ...input, roots: [this.drops.root] };
-    return Object.hasOwn(this.roots, deviceId) ? { ...input, roots: this.roots[deviceId] } : input;
+    const guarded = { ...input, protected: this.protectedFiles() };
+    if (deviceId === "local" && this.drops && input.rootId === DROP_ROOT_ID) return { ...guarded, roots: [this.drops.root] };
+    return Object.hasOwn(this.roots, deviceId) ? { ...guarded, roots: this.roots[deviceId] } : guarded;
   }
 
   async gatewayRequest(method, params, signal, timeoutMs = REMOTE_TIMEOUT_MS) {

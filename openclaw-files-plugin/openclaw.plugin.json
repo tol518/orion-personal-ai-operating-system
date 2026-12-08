@@ -1,0 +1,33 @@
+{
+  "id": "orion-files",
+  "name": "Orion Files",
+  "description": "Browse, read, and save files through Orion's Files view.",
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": ["orion_files_devices", "orion_files_list", "orion_files_read", "orion_files_save"]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "serviceUrl": {
+        "type": "string",
+        "format": "uri",
+        "default": "http://127.0.0.1:4820/api/v1/agent/files"
+      },
+      "serviceToken": {
+        "type": "string",
+        "minLength": 64,
+        "pattern": "^[A-Fa-f0-9]{64,}$"
+      },
+      "requestTimeoutMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000,
+        "default": 30000
+      }
+    }
+  }
+}

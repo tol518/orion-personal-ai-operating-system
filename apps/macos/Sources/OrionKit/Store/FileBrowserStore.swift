@@ -205,7 +205,7 @@ public final class FileBrowserStore {
         dropMessage = [
             "Sent \(sent) of \(plan.files.count) files to Orion.",
             plan.folders.isEmpty ? "" : "Folders keep their structure.",
-            plan.skipped > 0 ? "Hidden files and links were left on this Mac." : "",
+            plan.skipped > 0 ? "Hidden files other than .env, and links, were left on this Mac." : "",
         ].filter { !$0.isEmpty }.joined(separator: " ")
         // Show where they went; opening a folder clears errors, so report failures after it.
         if deviceId != "local" { await selectDevice("local") }

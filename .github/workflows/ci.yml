@@ -85,8 +85,8 @@ jobs:
         with:
           node-version: 24
 
-      - name: Run plugin policy tests
-        run: node --test openclaw-plugin/policy.test.js
+      - name: Run plugin tests
+        run: node --test openclaw-plugin/policy.test.js openclaw-files-plugin/client.test.js
 
   client-build:
     name: Client build

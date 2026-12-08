@@ -10,13 +10,14 @@ import { deviceFileOperation } from "./device-file-worker.js";
 import {
   DeviceFiles,
   filePresentation,
+  orionSettingsFiles,
   parseFileRange,
   parseFileRoots,
   parseStreamUrl,
   TEXT_PREVIEW_BYTES,
 } from "./device-files.js";
 import { createDeviceFilesApi, createNodeFilesApi } from "./device-files-api.js";
-import { DROP_ROOT_ID, FileDrops, dropName, parseDropLimit } from "./file-drops.js";
+import { DROP_ROOT_ID, FileDrops, dropName, dropPath, parseDropLimit } from "./file-drops.js";
 import { createBrowserAuth } from "./browser-auth.js";
 import { createDesktopApi } from "./desktop-api.js";
 import { DesktopAccess } from "./desktop-access.js";
@@ -46,7 +47,8 @@ async function fixture(t) {
   await fs.mkdir(shared);
   await fs.mkdir(path.join(shared, "Projects"));
   await fs.writeFile(path.join(shared, "hello.txt"), "Hello from a device.\n");
-  await fs.writeFile(path.join(shared, ".env"), "not shared");
+  await fs.writeFile(path.join(shared, ".env"), "KEY=value\n");
+  await fs.writeFile(path.join(shared, ".envrc"), "not shared");
   await fs.writeFile(path.join(root, "private.txt"), "outside root");
   const roots = [{ id: "docs", label: "Documents", path: shared }];
   const operation = (input) => deviceFileOperation({ roots, rootId: "docs", path: "", ...input });
@@ -60,7 +62,7 @@ test("shared folders expose ids and labels without absolute paths", async (t) =>
     roots: [{ id: "docs", label: "Documents" }],
   });
 });
-test("listing sorts folders first and excludes hidden files and links", async (t) => {
+test("listing sorts folders first, shows .env files, and excludes other hidden files and links", async (t) => {
   const { shared, root, operation } = await fixture(t);
   await fs.symlink(root, path.join(shared, "escape"));
   const listing = await operation({ operation: "list" });
@@ -68,9 +70,12 @@ test("listing sorts folders first and excludes hidden files and links", async (t
     listing.entries.map(({ name, kind }) => ({ name, kind })),
     [
       { name: "Projects", kind: "directory" },
+      { name: ".env", kind: "file" },
       { name: "hello.txt", kind: "file" },
     ],
   );
+  assert.equal((await operation({ operation: "stat", path: ".env" })).sizeBytes, 10);
+  for (const name of [".env", ".env.local", ".env (2)"]) assert.equal(filePresentation(name).previewKind, "text", name);
 });
 test("rejects traversal, absolute paths, hidden segments and Windows paths", async (t) => {
   const { operation } = await fixture(t);
@@ -78,7 +83,8 @@ test("rejects traversal, absolute paths, hidden segments and Windows paths", asy
     "../private.txt",
     "/private.txt",
     "Projects/../../private.txt",
-    ".env",
+    ".envrc",
+    "Projects/.env/config",
     "Projects/.git/config",
     "C:\\private.txt",
     "Projects\\..\\private.txt",
@@ -89,6 +95,37 @@ test("rejects traversal, absolute paths, hidden segments and Windows paths", asy
     assert.equal(response.ok, false, target);
     assert.ok([400, 403].includes(response.statusCode), target);
   }
+});
+test("Orion's own settings files stay out of Files, including backup copies and hard links", async (t) => {
+  const { root, shared, roots } = await fixture(t);
+  const install = path.join(root, "orion");
+  const backup = path.join(install, "server.backup.20260101-000000");
+  await fs.mkdir(path.join(install, "server"), { recursive: true });
+  await fs.mkdir(backup);
+  await fs.writeFile(path.join(install, "server", ".env"), "GATEWAY_TOKEN=secret");
+  await fs.writeFile(path.join(backup, ".env"), "GATEWAY_TOKEN=older");
+  await fs.writeFile(path.join(install, "server", "index.js"), "// server");
+  await fs.link(path.join(install, "server", ".env"), path.join(shared, "settings-link.txt"));
+  const guarded = orionSettingsFiles(path.join(install, "server"));
+  assert.equal(guarded().length, 2);
+  const files = new DeviceFiles({
+    gateway: { request: async () => ({ nodes: [] }) },
+    roots: { local: [...roots, { id: "orion", label: "Orion", path: install }] },
+    protectedFiles: guarded,
+  });
+  const names = async (rootId, folder) =>
+    (await files.list("local", { rootId, path: folder, offset: 0 })).entries.map((entry) => entry.name);
+  assert.deepEqual(await names("docs", ""), ["Projects", ".env", "hello.txt"], "other .env files stay visible");
+  assert.deepEqual(await names("orion", "server"), ["index.js"]);
+  assert.deepEqual(await names("orion", "server.backup.20260101-000000"), []);
+  for (const [rootId, at] of [["orion", "server/.env"], ["orion", "server.backup.20260101-000000/.env"], ["docs", "settings-link.txt"]]) {
+    await assert.rejects(files.stat("local", { rootId, path: at }), { statusCode: 403 }, at);
+    await assert.rejects(files.chunks("local", { rootId, path: at }, { sizeBytes: 20, revision: "x" }, 0, 19).next(), { statusCode: 403 }, at);
+  }
+  // Saved again by an editor that replaces the file: the new file is protected as well.
+  await fs.rm(path.join(install, "server", ".env"));
+  await fs.writeFile(path.join(install, "server", ".env"), "GATEWAY_TOKEN=rotated");
+  await assert.rejects(files.stat("local", { rootId: "orion", path: "server/.env" }), { statusCode: 403 });
 });
 test("refuses links through any path segment", async (t) => {
   const { shared, root, operation } = await fixture(t);
@@ -119,9 +156,10 @@ test("folder pagination is bounded to 100 entries", async (t) => {
   const second = await operation({ operation: "list", offset: first.nextOffset });
   assert.equal(first.entries.length, 100);
   assert.equal(first.nextOffset, 100);
-  assert.equal(second.entries.length, 12);
+  // 110 items, Projects, hello.txt and .env.
+  assert.equal(second.entries.length, 13);
   assert.equal(second.nextOffset, null);
-  assert.equal(new Set([...first.entries, ...second.entries].map((entry) => entry.name)).size, 112);
+  assert.equal(new Set([...first.entries, ...second.entries].map((entry) => entry.name)).size, 113);
 });
 test("bounded reads preserve bytes and reject a changed file revision", async (t) => {
   const { shared, operation } = await fixture(t);
@@ -549,8 +587,13 @@ test("local downloads stream from one helper run and a closed browser stops it",
 test("dropped-file names stay openable and visible, and the size limit is configurable", () => {
   assert.equal(dropName("Report: Q3/final\\v2.pdf"), "Report- Q3-final-v2.pdf");
   assert.equal(dropName("  café.txt "), "café.txt");
-  for (const name of [".env", "", "..", "x".repeat(256), undefined])
+  for (const name of [".env", ".git", "", "..", "x".repeat(256), undefined])
     assert.throws(() => dropName(name), { statusCode: 400 }, String(name));
+  // A settings file may be dropped as a file, never as a folder name.
+  assert.equal(dropName(".env.local", { file: true }), ".env.local");
+  assert.throws(() => dropName(".git", { file: true }), { statusCode: 400 });
+  assert.deepEqual(dropPath("app/.env", { file: true }), ["app", ".env"]);
+  assert.throws(() => dropPath(".env/app.txt", { file: true }), { statusCode: 400 });
   assert.equal(parseDropLimit(""), 2 * 1024 ** 3);
   assert.equal(parseDropLimit("10"), 10 * 1024 * 1024);
   assert.throws(() => parseDropLimit("lots"), /ORION_DROP_MAX_MB/);
@@ -576,7 +619,17 @@ test("selected files dropped from a client appear as the server's Dropped files 
   assert.deepEqual(listing.entries.map((entry) => entry.name), ["notes (2).txt", "notes.txt"]);
   const content = await fetch(`${base}/api/files/local/content?root=${DROP_ROOT_ID}&path=notes.txt`, { headers });
   assert.equal(await content.text(), "from the MacBook");
-  assert.equal((await drop(".env", "secret")).status, 400);
+  const settings = await drop(".env", "KEY=value");
+  assert.equal(settings.status, 201, "a project's .env can be dropped");
+  assert.equal((await (await drop(".env", "KEY=other")).json()).name, ".env (2)", "a repeat stays a visible settings file");
+  const withSettings = await (await fetch(`${base}/api/files/local/list?root=${DROP_ROOT_ID}`, { headers })).json();
+  assert.deepEqual(withSettings.entries.map((entry) => entry.name), [".env", ".env (2)", "notes (2).txt", "notes.txt"]);
+  assert.equal(await (await fetch(`${base}/api/files/local/content?root=${DROP_ROOT_ID}&path=.env`, { headers })).text(), "KEY=value");
+  assert.equal((await drop(".git", "x")).status, 400);
+  const settingsFolder = await fetch(`${base}/api/files/local/drops/folders?path=.env`, { method: "POST", headers });
+  assert.equal(settingsFolder.status, 400, "a folder may not take a settings file's name");
+  for (const name of [".env", ".env (2)"])
+    assert.equal((await fetch(`${base}/api/files/local/drops?name=${encodeURIComponent(name)}`, { method: "DELETE", headers })).status, 200);
   assert.equal((await drop("big.bin", Buffer.alloc(1_000_001))).status, 413);
   assert.equal((await fetch(`${base}/api/files/other-pc/drops?name=a.txt`, { method: "POST", headers, body: "a" })).status, 404);
   const removed = await fetch(`${base}/api/files/local/drops?name=notes.txt`, { method: "DELETE", headers });

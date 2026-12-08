@@ -20,8 +20,11 @@ it. For configuration, API details, and exact limits, see
 - Preview downloaded temporary copies with Quick Look in the Mac app.
 - Download original files using the browser download flow or the Mac Save dialog.
 - Send chosen files and folders to the Orion server's Dropped files by dragging them onto Files
-  or using the send buttons, and remove them again. Folders keep their structure; hidden files
-  inside them stay on your computer.
+  or using the send buttons, and remove them again. Folders keep their structure and their `.env`
+  files; other hidden files inside them stay on your computer.
+- See a project's `.env` files alongside its other files. Orion's own settings files stay hidden.
+- Let Orion's agents browse and read the same folders and save results into Dropped files, through
+  the optional `orion-files` OpenClaw plugin.
 
 Text, HTML, SVG, and scripts preview as inert text rather than executable content.
 Text previews are limited to the first 256 KiB; downloads contain the full file.
@@ -119,7 +122,12 @@ unsupported until tested end to end. See the detailed guide for prerequisites.
 - Clients choose a device, root ID, and relative path; they cannot provide an
   arbitrary absolute path or shell command through the Files API.
 - Hidden path segments, traversal attempts, symbolic links, and Windows alternate
-  data stream syntax are refused. Linked default roots are omitted.
+  data stream syntax are refused. Linked default roots are omitted. The one hidden name shown is a
+  project's `.env` settings file, and only as a file. Orion's own `.env` files, including backup
+  copies beside the server and hard links to them, are refused by device and inode.
+- Agents reach Files only through `/api/v1/agent/files` with `ORION_AGENT_FILES_TOKEN`; without it
+  that route is closed. Agents can read and add to Dropped files but cannot remove anything, and
+  their calls are logged without file names.
 - Remote access runs the same fixed worker through authenticated `node.invoke`.
   Parameters are encoded as data, not interpolated into client-provided code.
   Existing node execution policy remains in force.
@@ -162,6 +170,10 @@ device identifiers, databases, logs, screenshots, downloads, temporary previews,
 private personal content, or generated app/build bundles. Run
 `node scripts/verify-public-release.mjs` before publication and use the private
 denylist when configured. See [Source and Data Classification](architecture/data-classification.md).
+
+Showing `.env` files means a project's secrets in shared folders are visible to anyone who can sign
+in to Orion and to its agents. Share only folders whose settings files you are content for both to
+read, or narrow `ORION_FILE_ROOTS_JSON`.
 
 The native Files addition does not expose Hunting, extraction, Finance Lab,
 workflow learning, broker controls, arbitrary terminal execution, or screen control

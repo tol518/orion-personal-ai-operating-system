@@ -41,7 +41,14 @@ public struct DropPlan: Equatable, Sendable {
     public var folders: [String] = []
     public var files: [DropFile] = []
     /// Hidden files and links left on this Mac. A link could point anywhere, so none is followed.
+    /// A project's `.env` files are the exception to hidden: Files shows them, so they go too.
     public var skipped = 0
+
+    /// A project's settings file (`.env`, `.env.local`, or a `.env (2)` copy). Only ever a file:
+    /// a folder with such a name (a Python virtualenv) stays hidden.
+    public static func isSettingsFile(_ name: String) -> Bool {
+        name == ".env" || name.hasPrefix(".env.") || name.hasPrefix(".env (")
+    }
 
     public struct DropFile: Equatable, Sendable {
         public let source: URL
@@ -61,7 +68,9 @@ public struct DropPlan: Equatable, Sendable {
                 copy += 1
             }
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey])
-            if url.lastPathComponent.hasPrefix(".") || values?.isSymbolicLink == true {
+            let hidden = url.lastPathComponent.hasPrefix(".")
+                && !(values?.isRegularFile == true && Self.isSettingsFile(url.lastPathComponent))
+            if hidden || values?.isSymbolicLink == true {
                 plan.skipped += 1
             } else if values?.isRegularFile == true {
                 plan.files.append(DropFile(source: url, path: name))
@@ -71,7 +80,8 @@ public struct DropPlan: Equatable, Sendable {
                 guard let walker = FileManager.default.enumerator(atPath: url.path) else { continue }
                 while let relative = walker.nextObject() as? String {
                     let type = walker.fileAttributes?[.type] as? FileAttributeType
-                    if (relative as NSString).lastPathComponent.hasPrefix(".") {
+                    let leaf = (relative as NSString).lastPathComponent
+                    if leaf.hasPrefix(".") && !(type == .typeRegular && Self.isSettingsFile(leaf)) {
                         if type == .typeDirectory { walker.skipDescendants() }
                         plan.skipped += 1
                     } else if type == .typeDirectory {

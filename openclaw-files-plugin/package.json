@@ -1,0 +1,21 @@
+{
+  "name": "@orion-os/openclaw-files",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenClaw tools that give Orion's agents the Files view: browse, read, and save into Dropped files.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "typebox": "^1.3.16"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.6.11"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ]
+  }
+}

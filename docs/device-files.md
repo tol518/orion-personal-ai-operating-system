@@ -53,7 +53,18 @@ its known folders (following OneDrive folder redirection), plus **Linux home** f
 
 Files does not expose a whole drive, hidden files, or links. Hidden means a leading dot
 everywhere, the hidden flag on macOS (so `~/Library` is not shared), and the hidden or system
-attribute on Windows (so `AppData` and `NTUSER.DAT` are not shared). Symbolic links, Windows
+attribute on Windows (so `AppData` and `NTUSER.DAT` are not shared). The one exception is a
+project's settings file: a regular file named `.env` or `.env.<anything>` (`.env.local`,
+`.env.production`, and the `.env (2)` copies Files makes) is listed, previewed as text, and
+downloadable. A folder with such a name, such as a Python virtualenv called `.env`, stays hidden,
+as do `.envrc`, `.git`, `.ssh`, and every other dot-name.
+
+Orion's own settings files never appear, though: `.env` files in the server folder, its install
+folder, and that folder's direct subfolders (so backups such as `server.backup.<date>` are covered)
+hold the gateway token and dashboard password. They are matched by device and inode on every
+request, so a hard link to one inside a shared folder is refused too, and a file an editor saves
+by replacing it stays protected. A copy made elsewhere is a different file and is shared like any
+other `.env`; keep such copies out of shared folders. Symbolic links, Windows
 junctions, and mount points are refused, including in configured roots and their ancestors:
 configure the actual directory path, not an alias. Linked default folders are omitted rather than
 followed. Everything else under Home is visible to anyone who can sign in to Orion, including
@@ -85,8 +96,8 @@ and download them. Removing a file or folder deletes the server's copy only; the
 where it was.
 
 A folder keeps its structure, including empty subfolders (the web folder picker cannot see empty
-ones; dragging can). Hidden files and folders inside it (`.git`, `.env`, `.DS_Store`) stay on the
-sending computer, and the Mac app never follows a link inside a folder, since it could point
+ones; dragging can). Its `.env` files go with it; other hidden files and folders inside it (`.git`,
+`.DS_Store`, a virtualenv folder named `.env`) stay on the sending computer, and the Mac app never follows a link inside a folder, since it could point
 anywhere on the Mac. Dropping a folder whose name is already taken creates `Photos (2)` instead of
 mixing the two. One drop may carry at most 5,000 files, checked before anything is sent; folders
 can be up to 32 levels deep.
@@ -95,7 +106,7 @@ Each file is streamed to a hidden temporary name in the drop folder and then giv
 never replacing an existing file (a repeat becomes `name (2).ext`). Every level of a dropped
 folder must be a real folder inside the drop folder: a link planted there is refused, never
 followed, for uploads and removals alike. A name starting with a dot is
-refused because Files would hide it, and characters the reader refuses (`/`, `\`, `:`, control
+refused because Files would hide it, except a settings file name for a file (never for a folder), and characters the reader refuses (`/`, `\`, `:`, control
 characters) become dashes. Files are stored with owner-only permissions and are read back
 through the same hardened helper as every other shared folder. Uploads require the dashboard
 session or a desktop token, and the desktop audit records the action without the file name.
@@ -103,6 +114,21 @@ session or a desktop token, and the desktop audit records the action without the
 The folder defaults to `server/data/dropped-files`, which Git ignores. Set `ORION_DROP_DIR` to
 keep it elsewhere and `ORION_DROP_MAX_MB` to change the per-file limit (2048 MB by default).
 Interrupted uploads leave nothing behind, and leftovers from a restart are cleared at startup.
+
+## Files for agents
+
+Orion's agents use Files through the `orion-files` OpenClaw plugin in `openclaw-files-plugin/`:
+`orion_files_devices`, `orion_files_list`, `orion_files_read`, and `orion_files_save`. They see
+exactly what a signed-in person sees, `.env` files included and Orion's own excluded, through the
+same router, read helpers, and limits. Reads return at most 256 KiB per call, as text, or as base64
+only when asked. Saving writes into Dropped files only, never replaces a file, and is capped at
+10 MB per call. Agents cannot remove dropped files.
+
+The plugin calls `/api/v1/agent/files`, which sits in front of the browser session gate like the
+native and node routers and accepts only `ORION_AGENT_FILES_TOKEN`. With no token configured it
+answers 503 to everything. The plugin only talks to a loopback or `host.docker.internal` address.
+The BFF logs each call as `agent <id> <action> <outcome>`, never with a file name or path. Setup is
+in the README under "Files for agents".
 
 ## Browse, preview, download
 
@@ -203,6 +229,8 @@ The following routes exist under both prefixes:
 | `POST /local/drops?path=folder/file`                          | Body is one file's raw bytes with `Content-Length`; answers the stored path.         |
 | `POST /local/drops/folders?path=folder`                       | Makes a dropped folder; a taken top-level name comes back as `name (2)`.            |
 | `DELETE /local/drops?path=folder/file`                        | Removes one dropped file, or a dropped folder and everything in it.                 |
+
+The same routes, except `DELETE`, exist under `/api/v1/agent/files` for the agents' plugin.
 
 `preview=1` bounds text previews; `download=1` forces attachment disposition. File locations
 consist of device ID, root ID, and a slash-separated relative path. No route writes to a source

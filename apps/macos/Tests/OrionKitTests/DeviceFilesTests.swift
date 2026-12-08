@@ -57,6 +57,10 @@ final class DeviceFilesTests: XCTestCase {
         try Data("sand".utf8).write(to: photos.appendingPathComponent("Trips/beach.jpg"))
         try Data().write(to: photos.appendingPathComponent(".DS_Store"))
         try Data("secret".utf8).write(to: photos.appendingPathComponent(".git/config"))
+        try Data("KEY=value".utf8).write(to: photos.appendingPathComponent(".env"))
+        try Data("LOCAL=1".utf8).write(to: photos.appendingPathComponent(".env.local"))
+        try fileManager.createDirectory(at: photos.appendingPathComponent(".env.d"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: photos.appendingPathComponent(".env.d/inside"))
         try fileManager.createSymbolicLink(at: photos.appendingPathComponent("home"), withDestinationURL: fileManager.homeDirectoryForCurrentUser)
         let other = base.appendingPathComponent("Other/Photos")
         try fileManager.createDirectory(at: other, withIntermediateDirectories: true)
@@ -66,8 +70,24 @@ final class DeviceFilesTests: XCTestCase {
 
         let plan = try DropPlan.make([photos, note, other, base.appendingPathComponent("missing")])
         XCTAssertEqual(plan.folders.sorted(), ["Photos", "Photos (2)", "Photos/Trips", "Photos/Trips/Empty"])
-        XCTAssertEqual(plan.files.map(\.path).sorted(), ["Photos (2)/x.txt", "Photos/Trips/beach.jpg", "note.txt"])
-        XCTAssertEqual(plan.skipped, 4, ".DS_Store, .git, the link, and the missing item")
+        XCTAssertEqual(plan.files.map(\.path).sorted(),
+                       ["Photos (2)/x.txt", "Photos/.env", "Photos/.env.local", "Photos/Trips/beach.jpg", "note.txt"])
+        XCTAssertEqual(plan.skipped, 5, ".DS_Store, .git, the .env.d folder, the link, and the missing item")
+    }
+
+    func testAChosenEnvFileIsSentAndTwoWithOneNameStayApart() throws {
+        let fileManager = FileManager.default
+        let base = fileManager.temporaryDirectory.appendingPathComponent("orion-plan-\(UUID().uuidString)")
+        try fileManager.createDirectory(at: base.appendingPathComponent("a"), withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: base.appendingPathComponent("b"), withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: base) }
+        for folder in ["a", "b"] { try Data("K=1".utf8).write(to: base.appendingPathComponent("\(folder)/.env.local")) }
+        try Data().write(to: base.appendingPathComponent("a/.DS_Store"))
+        let plan = try DropPlan.make(["a/.env.local", "b/.env.local", "a/.DS_Store"].map { base.appendingPathComponent($0) })
+        XCTAssertEqual(plan.files.map(\.path), [".env.local", ".env (2).local"])
+        XCTAssertEqual(plan.skipped, 1)
+        XCTAssertTrue(DropPlan.isSettingsFile(".env (2).local"))
+        XCTAssertFalse(DropPlan.isSettingsFile(".envrc"))
     }
 
     func testAFolderOverTheLimitIsRefusedBeforeAnythingIsSent() throws {

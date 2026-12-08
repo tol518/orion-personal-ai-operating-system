@@ -182,6 +182,47 @@ class BoundaryTests(unittest.TestCase):
         hidden_root["path"] = ""
         self.assertTrue(worker.respond(hidden_root)["ok"])
 
+    def test_env_settings_files_are_shared_but_other_dot_names_and_env_folders_are_not(self):
+        (self.branch / ".env").write_bytes(b"KEY=value")
+        (self.branch / ".env.local").write_bytes(b"LOCAL=1")
+        (self.branch / ".envrc").write_bytes(b"hidden")
+        (self.branch / ".git").mkdir()
+        (self.branch / ".env.d").mkdir()
+        venv = self.branch / "project"
+        venv.mkdir()
+        (venv / ".env").mkdir()
+        (venv / ".env" / "pyvenv.cfg").write_bytes(b"home = /usr/bin")
+        listed = worker.respond(self.request("list"))
+        self.assertEqual([entry["name"] for entry in listed["entries"]], ["project", ".env", ".env.local", "inside.txt"])
+        read = {**self.request("read"), "path": "branch/.env"}
+        self.assertEqual(base64.b64decode(worker.respond(read)["base64"]), b"KEY=value")
+        self.assertEqual(worker.respond({**self.request("stat"), "path": "branch/.env.local"})["sizeBytes"], 7)
+        for path in ("branch/.envrc", "branch/.git", "branch/.env.d", "branch/project/.env/pyvenv.cfg"):
+            result = worker.respond({**self.request("stat"), "path": path})
+            self.assertFalse(result["ok"], path)
+            self.assertNotIn("entries", result)
+        # A folder named like a settings file is neither listed nor browsable.
+        self.assertEqual([entry["name"] for entry in worker.respond({**self.request("list"), "path": "branch/project"})["entries"]], [])
+        self.assertEqual(worker.respond({**self.request("list"), "path": "branch/project/.env"})["statusCode"], 403)
+        self.assertFalse(worker.respond({**self.request("stat"), "path": "branch/project/.env"})["ok"])
+
+    def test_protected_files_are_neither_listed_nor_opened(self):
+        settings = self.branch / ".env"
+        settings.write_bytes(b"GATEWAY_TOKEN=secret")
+        linked = self.branch / "settings-copy.txt"
+        os.link(settings, linked)
+        info = settings.stat()
+        guarded = ["{}:{}".format(info.st_dev, info.st_ino)]
+        listed = worker.respond({**self.request("list"), "protected": guarded})
+        self.assertEqual([entry["name"] for entry in listed["entries"]], ["inside.txt"])
+        for path in ("branch/.env", "branch/settings-copy.txt"):
+            for operation in ("stat", "read", "stream"):
+                result = self.respond({**self.request(operation), "path": path, "protected": guarded})
+                self.assertEqual(result["statusCode"], 403, (path, operation))
+                self.assertNotIn("secret", json.dumps(result))
+        self.assertTrue(worker.respond({**self.request("read"), "protected": guarded})["ok"])
+        self.assertEqual(worker.respond({**self.request("list"), "protected": "1:2"})["statusCode"], 400)
+
     def test_configured_root_and_ancestor_links_are_refused(self):
         alias = self.base / "alias"
         alias.symlink_to(self.base, target_is_directory=True)

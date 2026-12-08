@@ -101,6 +101,12 @@ def safe_name(name):
     )
 
 
+def env_name(name):
+    # A project's settings file (.env, .env.local, or a .env (2) copy) is shared although every
+    # other dot-name stays hidden. Only as a file: a folder with such a name stays hidden.
+    return (name == ".env" or name.startswith((".env.", ".env ("))) and safe_name("e" + name[1:])
+
+
 def nt_open(parent, name, access, options):
     # One component relative to an open directory handle; NTFS resolves it from that directory,
     # not from its current pathname. Reparse points are opened as themselves, never followed.
@@ -255,10 +261,12 @@ def operate(request, out=None):
     if not isinstance(relative, str) or len(relative) > 2048:
         raise FileAccessError("Invalid file path.")
     parts = relative.split("/") if relative else []
-    if any(not safe_name(part) for part in parts):
-        raise FileAccessError("Only visible files inside shared folders are available.", 403)
     if operation not in ("list", "stat", "read", "stream") or (operation == "stream" and out is None):
         raise FileAccessError("Unknown file operation.")
+    # The last part may name a settings file when a file is being opened, never a folder.
+    if any(not safe_name(part) for part in parts[:-1]) or (parts and not (
+            safe_name(parts[-1]) or (operation != "list" and env_name(parts[-1])))):
+        raise FileAccessError("Only visible files inside shared folders are available.", 403)
     if operation == "stat" and not parts:
         raise FileAccessError("Only regular files can be opened.")
     root_handle = open_root(root["path"])
@@ -277,7 +285,8 @@ def operate(request, out=None):
             names = []
             truncated = False
             for name, attributes, tag in scan(target):
-                if not safe_name(name) or attributes & (HIDDEN | SYSTEM) or (attributes & REPARSE_POINT and tag & NAME_SURROGATE):
+                if not (safe_name(name) or (env_name(name) and not attributes & DIRECTORY)) \
+                        or attributes & (HIDDEN | SYSTEM) or (attributes & REPARSE_POINT and tag & NAME_SURROGATE):
                     continue
                 if len(names) == 5000:
                     truncated = True
@@ -293,7 +302,9 @@ def operate(request, out=None):
                     continue
                 try:
                     checked(item)
-                    entries.append(describe(name, item))
+                    entry = describe(name, item)
+                    if not (name.startswith(".") and entry["kind"] != "file"):
+                        entries.append(entry)
                 except FileAccessError:
                     pass
                 finally:
