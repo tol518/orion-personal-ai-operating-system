@@ -254,6 +254,17 @@ test("the desktop router mounted after the gate is reported", () => {
   assert.ok(problems.some((p) => /\/api\/v1\/desktop router is mounted after the gate/.test(p)), problems.join("\n"));
 });
 
+test("the agent Files router mounted after the gate is reported", () => {
+  const auth = createBrowserAuth({ password: PASSWORD, port: PORT });
+  const app = express();
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  auth.mountRoutes(app);
+  app.use("/api", auth.gate);
+  app.use("/api/v1/agent/files", express.Router());
+  const problems = auth.inspectGateOrder(app);
+  assert.ok(problems.some((p) => /\/api\/v1\/agent\/files router is mounted after the gate/.test(p)), problems.join("\n"));
+});
+
 test("a gated router mounted on /api after the gate is not mistaken for the desktop router", () => {
   const auth = createBrowserAuth({ password: PASSWORD, port: PORT });
   const app = express();

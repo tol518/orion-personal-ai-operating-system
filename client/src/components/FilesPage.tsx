@@ -67,7 +67,7 @@ export default function FilesPage() {
     }
     if (!plan.files.length && !plan.folders.length) {
       setSending(null);
-      setSendNote("Nothing to send: hidden files stay on your computer.");
+      setSendNote("Nothing to send: hidden files other than .env stay on your computer.");
       return;
     }
     const failures: string[] = [];
@@ -108,7 +108,7 @@ export default function FilesPage() {
       [
         `Sent ${sent} of ${plan.files.length} files to Orion.`,
         plan.folders.length ? "Folders keep their structure." : "",
-        plan.skipped ? "Hidden files were left on your computer." : "",
+        plan.skipped ? "Hidden files other than .env were left on your computer." : "",
         ...failures,
       ]
         .filter(Boolean)
@@ -166,7 +166,7 @@ export default function FilesPage() {
         <div className="files-dropzone" aria-hidden="true">
           <Upload size={28} />
           <strong>Drop to send to Orion's Dropped files</strong>
-          <span>Files and folders. Hidden files stay on your computer.</span>
+          <span>Files and folders. .env files go too; other hidden files stay on your computer.</span>
         </div>
       )}
       <header className="files-heading">

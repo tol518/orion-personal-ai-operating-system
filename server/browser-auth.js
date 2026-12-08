@@ -25,7 +25,7 @@ export const PUBLIC_API_PATHS = Object.freeze([
 ]);
 
 /** Mounts that must sit in front of the gate because they authenticate on their own. */
-const SELF_AUTHENTICATING_MOUNTS = Object.freeze(["/api/v1/desktop", "/api/v1/node"]);
+const SELF_AUTHENTICATING_MOUNTS = Object.freeze(["/api/v1/desktop", "/api/v1/node", "/api/v1/agent/files"]);
 
 /**
  * Origins allowed to sign in. Loopback on the BFF port and the Vite dev port are always

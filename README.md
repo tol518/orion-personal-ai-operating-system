@@ -178,6 +178,7 @@ The repository has separate `package-lock.json` files for `client/` and `server/
 |   `-- data/                       # Runtime SQLite database and local artifacts
 |-- packages/orion-plugin-sdk/      # Minimal plugin contract; no feature-specific imports
 |-- openclaw-plugin/                # Browser-only policy for Hunting agent sessions
+|-- openclaw-files-plugin/          # Files tools for Orion's agents (browse, read, save)
 |-- docs/plugin-runtime.md          # Local plugin package, API, UI, and failure contracts
 |-- docs/workflow-learning.md       # Detailed workflow-learning notes
 |-- design/                         # UI design references
@@ -696,6 +697,26 @@ To move an existing deployment to a new machine, clone OpenClaw and ORION separa
 
 `openclaw-plugin/` contains the browser-only Hunting policy. The repository does not include an installation script for it. Register the plugin through the OpenClaw plugin mechanism used by your deployment before enabling automated Hunting sessions.
 
+### Files for agents
+
+`openclaw-files-plugin/` gives Orion's agents four tools over the same Files view the dashboard
+shows: `orion_files_devices`, `orion_files_list`, `orion_files_read` (256 KiB per call, `.env`
+files included) and `orion_files_save` (into Dropped files only, never replacing a file). The
+tools call the BFF's `/api/v1/agent/files` routes, which are closed until `ORION_AGENT_FILES_TOKEN`
+is set in `server/.env`. To enable them:
+
+1. Generate a token with `openssl rand -hex 32` and set `ORION_AGENT_FILES_TOKEN` in `server/.env`.
+2. Copy `openclaw-files-plugin/` into the gateway's extensions folder (for example
+   `~/.openclaw/extensions/orion-files`) and run `npm install` there.
+3. Add a `plugins.entries.orion-files` entry with `enabled: true` and `config.serviceToken` set to
+   the same token. A gateway running in Docker also needs
+   `config.serviceUrl` set to `http://host.docker.internal:4820/api/v1/agent/files`.
+4. Restart the BFF and the gateway. The tools are required tools, so every agent whose tool policy
+   allows plugin tools gets them; Hunting application sessions stay browser-only.
+
+Agents cannot remove anything, and Orion's own `.env` files stay out of Files for agents and people
+alike. The BFF logs each agent call by agent id and action, never by file name.
+
 ### Optional workflow observation
 
 Workflow learning expects the observation service to run separately. The repository documentation uses:
@@ -779,7 +800,7 @@ node --test "workflows/*.test.js"
 Run the OpenClaw policy tests from the repository root:
 
 ```bash
-node --test openclaw-plugin/policy.test.js
+node --test openclaw-plugin/policy.test.js openclaw-files-plugin/client.test.js
 ```
 
 Validate the client with its existing build script:

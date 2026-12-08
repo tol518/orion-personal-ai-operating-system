@@ -12,22 +12,36 @@ const MAX_DEPTH = 32;
 const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 
 /**
- * A dropped file's name as stored. Characters the read helper refuses become dashes, so a dropped
- * file can always be opened again; a leading dot would hide it from Files, so it is refused.
+ * A project's settings file: `.env`, `.env.local`, and the `.env (2)` copies Files makes. Files
+ * shows these although every other name starting with a dot stays hidden; the read helpers apply
+ * the same rule, and only to files, so a folder with such a name stays hidden.
  */
-export function dropName(value) {
+export function settingsFileName(name) {
+  return name === ".env" || name.startsWith(".env.") || name.startsWith(".env (");
+}
+
+/**
+ * A dropped file's name as stored. Characters the read helper refuses become dashes, so a dropped
+ * file can always be opened again; any other leading dot would hide it from Files, so it is refused.
+ */
+export function dropName(value, { file = false } = {}) {
   if (typeof value !== "string") throw fail("Name the file being dropped.", 400);
   const name = value.normalize("NFC").replace(/[\x00-\x1f\x7f/\\:]/g, "-").trim();
   if (!name || name === "." || name === "..") throw fail("Name the file being dropped.", 400);
-  if (name.startsWith(".")) throw fail("Names starting with a dot stay hidden in Files, so they cannot be dropped.", 400);
+  if (name.startsWith(".") && !(file && settingsFileName(name)))
+    throw fail("Names starting with a dot stay hidden in Files, so they cannot be dropped.", 400);
   if (Buffer.byteLength(name) > 255) throw fail("That file name is too long.", 400);
   return name;
 }
 
-/** A slash-separated place inside the drop folder, one checked name per segment. */
-export function dropPath(value) {
+/**
+ * A slash-separated place inside the drop folder, one checked name per segment. With `file`, the
+ * last segment names a file and may be a settings file; folders never may.
+ */
+export function dropPath(value, { file = false } = {}) {
   if (typeof value !== "string" || !value) throw fail("Name the file being dropped.", 400);
-  const segments = value.split("/").map(dropName);
+  const parts = value.split("/");
+  const segments = parts.map((part, index) => dropName(part, { file: file && index === parts.length - 1 }));
   if (segments.length > MAX_DEPTH) throw fail(`Folders can be at most ${MAX_DEPTH} levels deep.`, 400);
   return segments;
 }
@@ -83,7 +97,7 @@ export class FileDrops {
 
   /** Stores one request body as a new file; never overwrites, so a repeat name gets " (2)". */
   async receive(req, requestedPath) {
-    const segments = dropPath(requestedPath);
+    const segments = dropPath(requestedPath, { file: true });
     const declared = Number(req.get("content-length"));
     if (!req.get("content-length") || !Number.isSafeInteger(declared) || declared < 0)
       throw fail("Send the file with its size.", 411);
@@ -142,7 +156,8 @@ export class FileDrops {
 
   /** Takes a dropped file, or a whole dropped folder, back out of Orion. */
   async remove(requestedPath) {
-    const segments = dropPath(requestedPath);
+    // A settings file can be taken back; a folder with such a name was never accepted.
+    const segments = dropPath(requestedPath, { file: true });
     if (segments.join("/") !== requestedPath) throw fail("Nothing dropped has that name.", 404);
     const target = path.join(await this.#folder(segments.slice(0, -1), false), segments.at(-1));
     try {

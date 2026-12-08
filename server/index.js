@@ -9,9 +9,10 @@ import { createHash, randomUUID } from "node:crypto";
 import express from "express";
 import dotenv from "dotenv";
 import { GatewayClient } from "./gateway.js";
-import { DeviceFiles, LONGEST_UPLOAD_MS, parseFileRoots, parseStreamUrl } from "./device-files.js";
+import { DeviceFiles, LONGEST_UPLOAD_MS, orionSettingsFiles, parseFileRoots, parseStreamUrl } from "./device-files.js";
 import { FileDrops, parseDropLimit } from "./file-drops.js";
 import { createDeviceFilesApi, createNodeFilesApi } from "./device-files-api.js";
+import { createAgentFilesApi, parseAgentFilesToken } from "./agent-files-api.js";
 import { loadOrionPlugins, parseOrionPluginPaths } from "./orion-plugin-runtime.js";
 import { DesktopAccess } from "./desktop-access.js";
 import { createChatRouter, createChatState } from "./chat-workspace.js";
@@ -204,6 +205,8 @@ const deviceFiles = new DeviceFiles({
     directory: process.env.ORION_DROP_DIR || path.join(__dirname, "data", "dropped-files"),
     maxBytes: parseDropLimit(process.env.ORION_DROP_MAX_MB),
   }),
+  // Files shows .env files, except Orion's own: they hold the gateway token and passwords.
+  protectedFiles: orionSettingsFiles(__dirname),
 });
 gateway.start();
 const windowsScreen = new WindowsScreenBridge({
@@ -607,6 +610,12 @@ app.use(
 // Paired computers deliver streamed file ranges here. Also ahead of the gate: a computer has no
 // browser session, and this router accepts only the one-time ticket a file request issued.
 app.use("/api/v1/node", createNodeFilesApi({ files: deviceFiles }));
+// Orion's agents reach Files through the gateway's orion-files tool plugin, which has no browser
+// session either: this router accepts only ORION_AGENT_FILES_TOKEN, and is closed without it.
+app.use(
+  "/api/v1/agent/files",
+  createAgentFilesApi({ files: deviceFiles, token: parseAgentFilesToken(process.env.ORION_AGENT_FILES_TOKEN) }),
+);
 
 app.use("/api", browserAuth.gate);
 app.use("/api", chatRouter);

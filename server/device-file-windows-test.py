@@ -118,6 +118,18 @@ class BoundaryTests(unittest.TestCase):
             result = worker.respond(self.request("read", path))
             self.assertEqual(result["statusCode"], 403, path)
 
+    def test_env_settings_files_are_shared_but_env_folders_and_other_dot_names_are_not(self):
+        (self.branch / ".env").write_bytes(b"KEY=value")
+        (self.branch / ".env.local").write_bytes(b"LOCAL=1")
+        (self.branch / ".envrc").write_bytes(b"hidden")
+        (self.branch / ".env.d").mkdir()
+        listing = worker.respond(self.request("list"))
+        self.assertEqual([entry["name"] for entry in listing["entries"]], [".env", ".env.local", "inside.txt"])
+        self.assertEqual(base64.b64decode(worker.respond(self.request("read", "branch/.env"))["base64"]), b"KEY=value")
+        for path in ("branch/.envrc", "branch/.env.d"):
+            self.assertFalse(worker.respond(self.request("stat", path))["ok"], path)
+        self.assertEqual(worker.respond(self.request("list", "branch/.env.d"))["statusCode"], 403)
+
     def test_short_names_and_stream_syntax_cannot_reach_hidden_entries(self):
         hidden = self.shared / "Hidden Folder Name"
         hidden.mkdir()

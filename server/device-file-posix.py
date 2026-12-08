@@ -36,6 +36,17 @@ def safe_name(name):
     )
 
 
+def env_name(name):
+    # A project's settings file (.env, .env.local, or a .env (2) copy) is shared although every
+    # other dot-name stays hidden. Only as a file: a folder with such a name (a Python virtualenv)
+    # stays hidden.
+    return (name == ".env" or name.startswith((".env.", ".env ("))) and safe_name("e" + name[1:])
+
+
+def identity(info):
+    return "{}:{}".format(info.st_dev, info.st_ino)
+
+
 def directory_flags():
     access = os.O_SEARCH if sys.platform == "darwin" else os.O_PATH
     return access | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -154,10 +165,16 @@ def operate(request, out=None):
     if not isinstance(relative, str) or len(relative) > 2048:
         raise FileAccessError("Invalid file path.")
     parts = relative.split("/") if relative else []
-    if any(not safe_name(part) for part in parts):
-        raise FileAccessError("Only visible files inside shared folders are available.", 403)
     if operation not in ("list", "stat", "read", "stream") or (operation == "stream" and out is None):
         raise FileAccessError("Unknown file operation.")
+    # The last part may name a settings file when a file is being opened, never a folder.
+    if any(not safe_name(part) for part in parts[:-1]) or (parts and not (
+            safe_name(parts[-1]) or (operation != "list" and env_name(parts[-1])))):
+        raise FileAccessError("Only visible files inside shared folders are available.", 403)
+    guarded = request.get("protected") or []
+    if not isinstance(guarded, list) or not all(isinstance(item, str) for item in guarded):
+        raise FileAccessError("Invalid file request.")
+    guarded = set(guarded)
     if operation == "stat" and not parts:
         raise FileAccessError("Only regular files can be opened.")
     root_fd = open_root(root["path"])
@@ -176,6 +193,8 @@ def operate(request, out=None):
             raise FileAccessError("Linked files and folders are not shared.", 403)
         if operation == "stat" and hidden(info):
             raise FileAccessError("Only visible files inside shared folders are available.", 403)
+        if operation != "list" and identity(info) in guarded:
+            raise FileAccessError("Orion's own settings file is not shared.", 403)
         if operation == "list":
             offset = request.get("offset", 0)
             if type(offset) is not int or not 0 <= offset <= 5000:
@@ -184,7 +203,8 @@ def operate(request, out=None):
             truncated = False
             with os.scandir(target) as directory:
                 for entry in directory:
-                    if not safe_name(entry.name) or not (entry.is_dir(follow_symlinks=False) or entry.is_file(follow_symlinks=False)):
+                    if not (safe_name(entry.name) or (env_name(entry.name) and entry.is_file(follow_symlinks=False))) or not (
+                            entry.is_dir(follow_symlinks=False) or entry.is_file(follow_symlinks=False)):
                         continue
                     try:
                         if sys.platform == "darwin" and hidden(entry.stat(follow_symlinks=False)):
@@ -200,7 +220,8 @@ def operate(request, out=None):
             for name, _ in names[offset:offset + 100]:
                 try:
                     item = os.stat(name, dir_fd=target, follow_symlinks=False)
-                    if (stat.S_ISREG(item.st_mode) or stat.S_ISDIR(item.st_mode)) and not hidden(item):
+                    if (stat.S_ISREG(item.st_mode) or (stat.S_ISDIR(item.st_mode) and not name.startswith("."))) \
+                            and not hidden(item) and identity(item) not in guarded:
                         entries.append(describe(name, item))
                 except OSError as error:
                     if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):

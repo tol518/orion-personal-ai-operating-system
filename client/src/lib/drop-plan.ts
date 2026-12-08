@@ -3,12 +3,17 @@
 export type DropPlan = {
   folders: string[];
   files: { file: File; path: string }[];
-  /** Hidden files and folders, which stay on this computer. */
+  /** Hidden files and folders other than .env files, which stay on this computer. */
   skipped: number;
 };
 
 export const DROP_FILE_LIMIT = 5000;
 const hidden = (name: string) => name.startsWith(".");
+/** A project's settings file (.env, .env.local). Files shows these, so they travel with a folder. */
+export const settingsFile = (name: string) =>
+  name === ".env" || name.startsWith(".env.") || name.startsWith(".env (");
+/** Stays on this computer: anything hidden, except a settings file (never a folder by that name). */
+const keptBack = (name: string, isFile: boolean) => hidden(name) && !(isFile && settingsFile(name));
 const emptyPlan = (): DropPlan => ({ folders: [], files: [], skipped: 0 });
 
 function addFile(plan: DropPlan, file: File, path: string) {
@@ -46,7 +51,7 @@ function readEntries(directory: FileSystemDirectoryEntry) {
 }
 
 async function addEntry(plan: DropPlan, entry: FileSystemEntry, path: string) {
-  if (hidden(entry.name)) {
+  if (keptBack(entry.name, entry.isFile)) {
     plan.skipped += 1;
   } else if (entry.isFile) {
     const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
@@ -72,12 +77,12 @@ export function dropSource(transfer: DataTransfer): () => Promise<DropPlan> {
     const plan = emptyPlan();
     if (entries.length && entries.every(Boolean)) {
       for (const entry of entries as FileSystemEntry[]) {
-        if (hidden(entry.name)) plan.skipped += 1;
+        if (keptBack(entry.name, entry.isFile)) plan.skipped += 1;
         else await addEntry(plan, entry, uniqueTop(plan, entry.name));
       }
     } else {
       for (const file of files) {
-        if (hidden(file.name)) plan.skipped += 1;
+        if (keptBack(file.name, true)) plan.skipped += 1;
         else addFile(plan, file, uniqueTop(plan, file.name));
       }
     }
@@ -91,7 +96,7 @@ export function pickedPlan(files: File[]): DropPlan {
   const folders = new Set<string>();
   for (const file of files) {
     const segments = (file.webkitRelativePath || file.name).split("/");
-    if (segments.some(hidden)) {
+    if (segments.slice(0, -1).some(hidden) || keptBack(segments.at(-1) ?? "", true)) {
       plan.skipped += 1;
       continue;
     }
